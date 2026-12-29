@@ -1,0 +1,17 @@
+# 构建产物
+/dist/
+/build/
+*.exe
+*.exe~
+*.test
+*.syso
+*.out
+
+# 测试与临时文件
+*.tmp
+coverage*.txt
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+Thumbs.db

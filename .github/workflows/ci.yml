@@ -1,0 +1,155 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-linux:
+    name: Core & Icon Tests (Linux, Go ${{ matrix.go-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ["1.22.x", "stable"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go-version }}
+          cache-dependency-path: tools/go.sum
+
+      - name: Check zero runtime dependencies in root go.mod
+        run: |
+          test ! -f go.sum
+          ! grep -q '^[[:space:]]*require\b' go.mod
+
+      - name: go vet (cross-platform packages)
+        run: go vet ./internal/core ./internal/icon ./assets ./cmd/ntfy-tray ./scripts/genicons
+
+      - name: go test -race (cross-platform packages)
+        run: go test -race -count=1 ./internal/core ./internal/icon
+
+  windows-test:
+    name: Unit & Win32 Tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: tools/go.sum
+
+      - name: Generate icons and Windows resources (.syso)
+        shell: bash
+        run: go generate ./cmd/ntfy-tray
+
+      - name: go vet
+        shell: bash
+        run: go vet -unsafeptr=false ./...
+
+      - name: go test
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOPROXY: "off"
+        run: go test -count=1 ./...
+
+  windows-build:
+    name: Build & Verify Windows ${{ matrix.goarch }}
+    needs: [core-linux, windows-test]
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        goarch: [amd64, 386]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: tools/go.sum
+
+      - name: Compute build version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="0.0.0-dev.${GITHUB_SHA::7}"
+          fi
+          NUM_VER=$(echo "$VER" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || echo "0.0.0")
+          echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "FILE_VER=${NUM_VER}.0" >> "$GITHUB_ENV"
+
+      - name: Generate icons and embed version into .syso
+        shell: bash
+        run: |
+          go generate ./cmd/ntfy-tray
+          go run -C tools github.com/tc-hib/go-winres make --in ../winres/winres.json --out ../cmd/ntfy-tray/rsrc --arch "${{ matrix.goarch }}" --file-version "$FILE_VER" --product-version "$FILE_VER"
+
+      - name: Build executable
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOPROXY: "off"
+          GOOS: windows
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w -H windowsgui -buildid= -X github.com/MasoFod/ntfy-tray/internal/core.Version=${APP_VERSION}" -o "dist/ntfy-tray-windows-${{ matrix.goarch }}.exe" ./cmd/ntfy-tray
+
+      - name: Verify embedded icon, manifest and version resources
+        shell: bash
+        run: |
+          go run -C tools github.com/tc-hib/go-winres extract --xml-manifest --dir ../_verify "../dist/ntfy-tray-windows-${{ matrix.goarch }}.exe"
+          test -s _verify/app.manifest
+          grep -q 'PerMonitorV2' _verify/app.manifest
+          grep -q '"RT_GROUP_ICON"' _verify/winres.json
+          grep -q '"RT_VERSION"' _verify/winres.json
+          grep -q "\"file_version\": \"${FILE_VER}\"" _verify/winres.json
+          grep -q "\"product_version\": \"${FILE_VER}\"" _verify/winres.json
+          grep -q '"CompanyName": "MasoFod"' _verify/winres.json
+          rm -rf _verify
+
+      - name: Package ZIP and SHA256
+        shell: pwsh
+        run: |
+          $stage = "dist/stage-${{ matrix.goarch }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "dist/ntfy-tray-windows-${{ matrix.goarch }}.exe" (Join-Path $stage "ntfy-tray.exe")
+          Compress-Archive -Path (Join-Path $stage "ntfy-tray.exe") -DestinationPath "dist/ntfy-tray-windows-${{ matrix.goarch }}.zip" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/ntfy-tray-windows-${{ matrix.goarch }}.zip").Hash.ToLower()
+          [System.IO.File]::WriteAllText((Join-Path $PWD "dist/ntfy-tray-windows-${{ matrix.goarch }}.zip.sha256"), "$hash  ntfy-tray-windows-${{ matrix.goarch }}.zip`n", [System.Text.Encoding]::ASCII)
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfy-tray-windows-${{ matrix.goarch }}
+          path: |
+            dist/ntfy-tray-windows-${{ matrix.goarch }}.zip
+            dist/ntfy-tray-windows-${{ matrix.goarch }}.zip.sha256
+          if-no-files-found: error

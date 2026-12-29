@@ -1,0 +1,13 @@
+# 默认使用 LF 换行，避免 Windows 提交 CRLF 导致 CI 脚本与 Go 源码格式漂移
+* text=auto eol=lf
+
+# Windows 批处理与 PowerShell 脚本保留 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制资源文件不做换行转换
+*.png binary
+*.ico binary
+*.exe binary
+*.syso binary

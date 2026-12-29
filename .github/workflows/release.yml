@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（例如 1.0.0 或 v1.0.0），仅用于手动触发打包验证；仅在推送 tag 时正式发布 Release"
+        required: false
+        default: "v0.0.0-dev"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Test, Package and Publish Release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: tools/go.sum
+
+      - name: Compute release version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="${{ inputs.version }}"
+          fi
+          [[ "$TAG" == v* ]] || TAG="v${TAG}"
+          VER="${TAG#v}"
+          NUM_VER=$(echo "$VER" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || echo "0.0.0")
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "FILE_VER=${NUM_VER}.0" >> "$GITHUB_ENV"
+
+      - name: Generate base icons and resources
+        shell: bash
+        run: go generate ./cmd/ntfy-tray
+
+      - name: Run tests before release
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOPROXY: "off"
+        run: |
+          go vet -unsafeptr=false ./...
+          go test -count=1 ./...
+
+      - name: Build and verify amd64 + 386 executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for arch in amd64 386; do
+            go run -C tools github.com/tc-hib/go-winres make --in ../winres/winres.json --out ../cmd/ntfy-tray/rsrc --arch "$arch" --file-version "$FILE_VER" --product-version "$FILE_VER"
+            stage="dist/stage/${arch}"
+            mkdir -p "$stage"
+            CGO_ENABLED=0 GOPROXY=off GOOS=windows GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w -H windowsgui -buildid= -X github.com/MasoFod/ntfy-tray/internal/core.Version=${APP_VERSION}" \
+              -o "$stage/ntfy-tray.exe" ./cmd/ntfy-tray
+            go run -C tools github.com/tc-hib/go-winres extract --xml-manifest --dir "../dist/verify-${arch}" "../$stage/ntfy-tray.exe"
+            test -s "dist/verify-${arch}/app.manifest"
+            grep -q '"RT_GROUP_ICON"' "dist/verify-${arch}/winres.json"
+            grep -q '"RT_VERSION"' "dist/verify-${arch}/winres.json"
+            grep -q "\"file_version\": \"${FILE_VER}\"" "dist/verify-${arch}/winres.json"
+            grep -q "\"product_version\": \"${FILE_VER}\"" "dist/verify-${arch}/winres.json"
+            rm -rf "dist/verify-${arch}"
+          done
+
+      - name: Create ZIP archives and SHA256SUMS
+        shell: pwsh
+        run: |
+          $tag = $env:RELEASE_TAG
+          foreach ($arch in @("amd64", "386")) {
+            $pkg = "ntfy-tray_${tag}_windows_${arch}"
+            Compress-Archive -Path "dist/stage/$arch/ntfy-tray.exe" -DestinationPath "dist/$pkg.zip" -Force
+          }
+          $lines = Get-ChildItem "dist/*.zip" | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(), $_.Name
+          }
+          [System.IO.File]::WriteAllText((Join-Path $PWD "dist/SHA256SUMS.txt"), ($lines -join "`n") + "`n", [System.Text.Encoding]::ASCII)
+          Get-Content "dist/SHA256SUMS.txt"
+
+      - name: Upload workflow artifacts (including manual dry-run)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfy-tray-release-${{ env.RELEASE_TAG }}
+          path: |
+            dist/ntfy-tray_*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tag push only)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="### 下载与安装"$'\n'
+          NOTES+="- **ntfy-tray_${RELEASE_TAG}_windows_amd64.zip**：64 位 Windows 10/11 推荐版本。"$'\n'
+          NOTES+="- **ntfy-tray_${RELEASE_TAG}_windows_386.zip**：32 位 Windows 版本。"$'\n\n'
+          NOTES+="解压后直接运行 \`ntfy-tray.exe\` 即可（纯 Go 单文件免安装，已内嵌图标、清单与版本信息），支持应用内检查更新与一键更新，可在设置中一键开启注册表开机自启。"$'\n'
+          NOTES+="发布包未做商业代码签名，若遇到 Windows SmartScreen 提示，可在核对来源后选择“仍要运行”。可用 \`SHA256SUMS.txt\` 校验文件完整性。"$'\n\n'
+          gh release create "$RELEASE_TAG" dist/ntfy-tray_*.zip dist/SHA256SUMS.txt \
+            --verify-tag \
+            --title "ntfy-tray $RELEASE_TAG" \
+            --notes "$NOTES" \
+            --generate-notes
