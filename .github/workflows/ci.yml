@@ -130,8 +130,8 @@ jobs:
           grep -q 'PerMonitorV2' _verify/app.manifest
           grep -q '"RT_GROUP_ICON"' _verify/winres.json
           grep -q '"RT_VERSION"' _verify/winres.json
-          grep -q "\"file_version\": \"${FILE_VER}\"" _verify/winres.json
-          grep -q "\"product_version\": \"${FILE_VER}\"" _verify/winres.json
+          grep -q "\"FileVersion\": \"${FILE_VER}\"" _verify/winres.json
+          grep -q "\"ProductVersion\": \"${FILE_VER}\"" _verify/winres.json
           grep -q '"CompanyName": "MasoFod"' _verify/winres.json
           rm -rf _verify
 

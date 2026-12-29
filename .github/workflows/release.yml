@@ -74,8 +74,8 @@ jobs:
             test -s "dist/verify-${arch}/app.manifest"
             grep -q '"RT_GROUP_ICON"' "dist/verify-${arch}/winres.json"
             grep -q '"RT_VERSION"' "dist/verify-${arch}/winres.json"
-            grep -q "\"file_version\": \"${FILE_VER}\"" "dist/verify-${arch}/winres.json"
-            grep -q "\"product_version\": \"${FILE_VER}\"" "dist/verify-${arch}/winres.json"
+            grep -q "\"FileVersion\": \"${FILE_VER}\"" "dist/verify-${arch}/winres.json"
+            grep -q "\"ProductVersion\": \"${FILE_VER}\"" "dist/verify-${arch}/winres.json"
             rm -rf "dist/verify-${arch}"
           done
 
