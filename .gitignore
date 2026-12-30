@@ -14,4 +14,5 @@ coverage*.txt
 # 编辑器与系统文件
 .idea/
 .vscode/
+.workbuddy-ai/
 Thumbs.db

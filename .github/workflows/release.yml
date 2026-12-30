@@ -45,6 +45,17 @@ jobs:
           echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
           echo "FILE_VER=${NUM_VER}.0" >> "$GITHUB_ENV"
 
+      # GitHub Flow 约定正式版本只从 main 发布：防止误把未合并到 main 的分支提交打 tag 发布。
+      - name: Verify tag commit belongs to main (tag push only)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::Release tag ${RELEASE_TAG} points to ${GITHUB_SHA}, which is not on origin/main. Tag releases on main only."
+            exit 1
+          fi
+
       - name: Generate base icons and resources
         shell: bash
         run: go generate ./cmd/ntfy-tray
