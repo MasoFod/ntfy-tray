@@ -59,6 +59,8 @@ var zhCN = map[string]string{
 	"core.err_download_zip_http":    "下载安装包失败：HTTP %d",
 	"core.err_download_max_size":    "下载文件超过允许的最大体积",
 	"core.err_download_incomplete":  "下载大小不完整：已下载 %d 字节，预期 %d 字节",
+	"core.config_too_large":         "配置文件过大，已拒绝读取（上限 2 MB）",
+	"core.history_too_large":        "历史记录文件过大，已拒绝读取（上限 10 MB）",
 	"core.err_zip_open":             "无法打开更新压缩包：%w",
 	"core.err_exe_not_found":        "压缩包中未找到可执行文件 ntfy-tray.exe",
 	"core.err_exe_bad_size":         "压缩包内可执行文件大小异常",

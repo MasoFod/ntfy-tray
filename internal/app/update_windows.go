@@ -436,7 +436,28 @@ func maybeRunUpdaterMode() bool {
 }
 
 func runUpdateHelper(pid int, target, source string) int {
+	// 加固：仅允许替换与更新器配套的文件，防止被滥用移动/重命名任意文件。
+	// target 与 source 都必须名为 ntfy-tray.exe；source 必须位于更新器所在暂存目录，
+	// target 必须位于暂存目录的父目录（即主程序原位置）。
 	if !filepath.IsAbs(target) || !filepath.IsAbs(source) || pid <= 0 {
+		return 2
+	}
+	cur, err := os.Executable()
+	if err != nil {
+		return 2
+	}
+	cur = filepath.Clean(cur)
+	target = filepath.Clean(target)
+	source = filepath.Clean(source)
+	stageDir := filepath.Dir(cur)
+	// source 必须是暂存目录下的 ntfy-tray.exe，target 必须是暂存目录父目录下的可执行文件，
+	// 且 staging 目录名必须为约定的 .ntfy-tray-update，防止被滥用替换任意路径。
+	if !strings.EqualFold(filepath.Base(source), "ntfy-tray.exe") ||
+		!strings.EqualFold(filepath.Dir(source), stageDir) ||
+		!strings.EqualFold(filepath.Base(stageDir), updateStageDirName) ||
+		!strings.EqualFold(filepath.Dir(target), filepath.Dir(stageDir)) ||
+		strings.EqualFold(target, cur) ||
+		filepath.Base(target) == "" || filepath.Base(target) == "." {
 		return 2
 	}
 
