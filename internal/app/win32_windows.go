@@ -342,10 +342,12 @@ const (
 	lvmGetColumnWidth   = lvmFirst + 29
 	lvmInsertItemW      = lvmFirst + 77
 	lvmInsertColumnW    = lvmFirst + 97
+	lvmGetColumnW       = lvmFirst + 95
+	lvmSetColumnW       = lvmFirst + 96
 	lvmSetItemTextW     = lvmFirst + 116
 
 	lvCFText     = 0x0004
-	lvCFWidth    = 0x0002
+	lvCFWidth    = 0x0001
 	lvCFSubItem  = 0x0008
 	lvIFText     = 0x0001
 	lvisFocused  = 0x0001

@@ -79,7 +79,7 @@ func TestFetchLatestRelease(t *testing.T) {
 	if _, err := fetchLatestReleaseFrom(context.Background(), srv.Client(), srv.URL+"/404"); !errors.Is(err, ErrNoRelease) {
 		t.Fatalf("expected ErrNoRelease, got %v", err)
 	}
-	if _, err := fetchLatestReleaseFrom(context.Background(), srv.Client(), srv.URL+"/403"); err == nil || !strings.Contains(err.Error(), "频率") {
+	if _, err := fetchLatestReleaseFrom(context.Background(), srv.Client(), srv.URL+"/403"); err == nil || (!strings.Contains(err.Error(), "频率") && !strings.Contains(err.Error(), "rate limit")) {
 		t.Fatalf("expected rate-limit error, got %v", err)
 	}
 	if err := validateTransferURL("http://evil.example.com/a.zip"); err == nil {

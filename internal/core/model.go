@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 const (
@@ -61,7 +63,9 @@ func (s Subscription) DisplayName() string {
 }
 
 // Config 是持久化到磁盘的配置结构。
+// Language 为界面语言代码（如 "zh-CN"、"en"），留空时默认简体中文。
 type Config struct {
+	Language      string         `json:"language,omitempty"`
 	Subscriptions []Subscription `json:"subscriptions"`
 }
 
@@ -122,7 +126,7 @@ func (f *FlexInt) UnmarshalJSON(data []byte) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("无法解析优先级: %s", s)
+	return fmt.Errorf(i18n.T("core.invalid_priority"), s)
 }
 
 // StatusInfo 描述某个订阅当前的运行状态。
@@ -135,15 +139,15 @@ type StatusInfo struct {
 func StatusDisplayText(st StatusInfo) string {
 	switch st.State {
 	case StateConnected:
-		return "已连接"
+		return i18n.T("status.connected")
 	case StateConnecting:
-		return "连接中…"
+		return i18n.T("status.connecting")
 	case StateReconnecting:
-		return "重连中"
+		return i18n.T("status.reconnecting")
 	case StateStopped:
-		return "已停用"
+		return i18n.T("status.stopped")
 	default:
-		return "未知"
+		return i18n.T("status.unknown")
 	}
 }
 
@@ -168,13 +172,13 @@ func NormalizeServerURL(raw string) (string, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil {
-		return "", fmt.Errorf("服务器地址无效: %w", err)
+		return "", fmt.Errorf(i18n.T("core.server_url_invalid"), err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", errors.New("服务器地址仅支持 http 或 https 协议")
+		return "", errors.New(i18n.T("core.server_scheme"))
 	}
 	if u.Host == "" {
-		return "", errors.New("服务器地址缺少主机名")
+		return "", errors.New(i18n.T("core.server_no_host"))
 	}
 	u.RawQuery = ""
 	u.Fragment = ""
@@ -183,7 +187,7 @@ func NormalizeServerURL(raw string) (string, error) {
 	out := u.String()
 	out = strings.TrimRight(out, "/")
 	if out == "" {
-		return "", errors.New("服务器地址无效")
+		return "", errors.New(i18n.T("core.server_empty_invalid"))
 	}
 	return out, nil
 }
@@ -199,15 +203,15 @@ func looseHostname(hostport string) string {
 func ValidateTopic(topic string) error {
 	t := strings.TrimSpace(topic)
 	if t == "" {
-		return errors.New("主题 (Topic) 不能为空")
+		return errors.New(i18n.T("core.topic_empty"))
 	}
 	if strings.Trim(t, "/") == "" {
-		return errors.New("主题不能全部是斜杠")
+		return errors.New(i18n.T("core.topic_slashes"))
 	}
 	if strings.IndexFunc(t, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}) >= 0 {
-		return errors.New("主题不能包含空格或控制字符")
+		return errors.New(i18n.T("core.topic_space"))
 	}
 	return nil
 }
@@ -294,15 +298,15 @@ func TruncateRunes(s string, max int) string {
 func PriorityText(p int) string {
 	switch p {
 	case 1:
-		return "最低"
+		return i18n.T("priority.min")
 	case 2:
-		return "低"
+		return i18n.T("priority.low")
 	case 4:
-		return "高"
+		return i18n.T("priority.high")
 	case 5:
-		return "紧急"
+		return i18n.T("priority.urgent")
 	default:
-		return "普通"
+		return i18n.T("priority.default")
 	}
 }
 
@@ -320,7 +324,7 @@ func ParseGUID(s string) (GUID, error) {
 	s = strings.TrimPrefix(s, "{")
 	s = strings.TrimSuffix(s, "}")
 	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
-		return g, errors.New("GUID 格式不正确: " + s)
+		return g, errors.New(i18n.T("core.guid_invalid") + s)
 	}
 	d1, err := strconv.ParseUint(s[0:8], 16, 32)
 	if err != nil {

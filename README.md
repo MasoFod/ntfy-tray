@@ -20,6 +20,7 @@
 - **消息不丢不重**：订阅启动时自动补收历史缓存消息；断线指数退避重连（2s ~ 60s）并按 `since` 补漏、按消息 ID 去重。
 - **可靠通知**：直接调用 WinRT Toast（不拉起 PowerShell），启动时自动在开始菜单注册带 `AppUserModel.ID` 的 `ntfy-tray` 快捷方式以保证横幅正常弹出（路径变动自动同步，失败自动回退到兼容 AUMID 或系统气泡）；支持“发送测试通知”与一键打开系统通知设置。
 - **现代分层界面**：概览 / 消息中心 / 订阅管理 / 设置与工具 四个主页面 + 独立订阅编辑页；全部界面图标为内嵌 SVG 经自研纯 Go 光栅化渲染，支持 Per-Monitor V2 DPI、自由缩放与窄屏紧凑布局。
+- **中英双语切换**：内置简体中文（`zh-CN`）与英文（`en`）界面文案。在 **“设置与工具 → 界面语言”** 下拉框中选择“简体中文”或“English”，界面立即整体切换（含列表表头、筛选器、托盘菜单与状态提示），无需重启并自动保存到配置文件。
 
 ## 下载与运行
 
@@ -47,7 +48,7 @@
 
 ## 配置文件
 
-- 配置：`%AppData%\NtfyTray\config.json`
+- 配置：`%AppData%\NtfyTray\config.json`（其中 `language` 字段保存界面语言：`"zh-CN"` 简体中文 / `"en"` 英文，缺省为 `"zh-CN"`）
 - 历史：`%AppData%\NtfyTray\history.json`（最多 300 条，400ms 防抖原子写盘，退出/删除/清空时立即写盘）
 
 令牌以明文保存在当前用户配置目录中，建议使用 ntfy 的只读令牌（`read` 权限）以降低风险。删除 `ntfy-tray.exe`、`%AppData%\NtfyTray` 并取消开机自启即可完全卸载。
@@ -79,12 +80,26 @@ go build -trimpath -ldflags "-s -w -H windowsgui -buildid= -X github.com/MasoFod
 
 > `-H windowsgui` 隐藏黑色命令行窗口；`go-winres` 仅作为构建工具放在独立 `tools/` 子模块中，不进入根 `go.mod` 和编译产物。桌面真实弹窗集成测试默认跳过，可执行 `$env:NTFY_LIVE_TEST="1"; go test -run Integration ./internal/app -v` 手动触发。
 
+## Git 协作与贡献流程
+
+本项目采用通用的 **GitHub Flow**（主干开发 + 功能分支 + Pull Request 评审 + CI 门禁 + Squash 合并），完整规范见 **[CONTRIBUTING.md](CONTRIBUTING.md)**：
+
+1. 从最新 `main` 拉出短生命周期分支，命名 `<type>/<简短描述>`（如 `feat/english-localization`、`fix/reconnect-dedup`）；
+2. 提交信息遵循 Conventional Commits（`feat:`、`fix:`、`docs:`、`ci:` 等），本地跑通 `gofmt`、`go vet -unsafeptr=false ./...`、`go test -count=1 ./...`；
+3. 推送分支并向 `main` 提交 Pull Request，等待 CI 门禁 **`CI Passed`** 通过并评审后 **Squash and merge**，合并后删除分支；
+4. `main` 分支通过仓库 Ruleset / Branch protection 保护（禁止直接 push 与 force push，要求 PR 及 `CI Passed` 检查通过），具体配置步骤见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 ## CI 与发布
 
-- **`.github/workflows/ci.yml`**：推送 `main` / PR 时运行。Linux 上用 Go `1.22.x` 与 `stable` 跑跨平台包的 `-race` 测试和零依赖检查；Windows 上跑 `vet` 与全量测试，并构建 `amd64`、`386` 两个架构、反向提取校验内嵌资源后上传 ZIP 产物。
-- **`.github/workflows/release.yml`**：推送 `v*` tag 自动发布，或手动触发仅打包上传产物（手动触发不发正式 Release）：
+- **`.github/workflows/ci.yml`**：推送 `main`、指向 `main` 的 PR（打开/更新/重开/Ready）或手动触发时运行；同一 PR/分支的新提交会自动取消旧运行。
+  - 格式与零依赖门禁：`gofmt` 检查、根 `go.mod` 无 `require` 检查；
+  - Linux：用 Go `1.22.x` 与 `stable` 跑跨平台包的 `go vet` 与 `-race` 测试；
+  - Windows：跑全量 `vet` 与测试，并构建 `amd64`、`386` 两个架构、反向提取校验内嵌资源后上传 ZIP 产物；
+  - 固定汇总检查 **`CI Passed`**（`needs` 全部核心 job 且 `if: always()`）：作为分支保护中唯一需要勾选的 Required check，避免矩阵子任务名称随 Go 版本/架构配置变化而失效。
+- **`.github/workflows/release.yml`**：推送 `v*` tag 自动发布，或手动触发仅打包上传产物（手动触发不发正式 Release）。正式 tag 发布前会校验 tag 提交必须在 `origin/main` 分支历史上：
 
   ```bash
+  git checkout main && git pull origin main
   git tag -a v1.0.0 -m "ntfy-tray v1.0.0"
   git push origin v1.0.0
   ```
@@ -96,9 +111,12 @@ go build -trimpath -ldflags "-s -w -H windowsgui -buildid= -X github.com/MasoFod
 ├── cmd/ntfy-tray/          # 程序入口与 //go:generate 资源生成指令
 ├── internal/
 │   ├── core/               # 跨平台核心：订阅流、重连、配置/历史落盘、版本比较与下载/SHA256/ZIP 提取
+│   ├── i18n/               # 跨平台零依赖多语言文案与线程安全语言状态（zh-CN / en）
 │   ├── icon/               # 跨平台纯 Go SVG 解析与 4×4 超采样光栅化
 │   └── app/                # Windows 界面、Win32 封装、WinRT 通知、注册表自启与自动更新
 ├── scripts/genicons/       # 从 app-logo.svg 渲染多尺寸 PNG 的工具
+├── .github/                # CI / Release 工作流与 Pull Request 模板
+├── CONTRIBUTING.md         # GitHub Flow 分支、提交、PR 与分支保护规范
 ├── tools/                  # 独立的 go-winres 构建工具模块（与主模块隔离）
 ├── winres/                 # go-winres 配置与图标 PNG 输入
 └── build.bat               # Windows 一键构建脚本

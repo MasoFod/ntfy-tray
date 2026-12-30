@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/MasoFod/ntfy-tray/internal/core"
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 const (
@@ -266,7 +267,11 @@ func (a *guiApp) handleMeasureItem(lParam uintptr) uintptr {
 	} else {
 		mi.ItemHeight = uint32(a.sc(34))
 	}
-	mi.ItemWidth = uint32(a.sc(224))
+	itemW := 224
+	if i18n.Current() == i18n.LangEN {
+		itemW = 260
+	}
+	mi.ItemWidth = uint32(a.sc(itemW))
 	return 1
 }
 
@@ -290,19 +295,19 @@ func (a *guiApp) handleDrawItem(lParam uintptr) uintptr {
 	label, icon := "", ""
 	switch id {
 	case menuOpen:
-		label = "打开主面板"
+		label = i18n.T("tray.show_window")
 		if isWindowVisible(a.hwnd) {
-			label = "隐藏主面板"
+			label = i18n.T("tray.hide_window")
 		}
 		icon = "nav-overview"
 	case menuReconnect:
-		label, icon = "重新连接全部订阅", "icon-refresh"
+		label, icon = i18n.T("tray.reconnect"), "icon-refresh"
 	case menuTest:
-		label, icon = "发送测试弹窗", "icon-bell"
+		label, icon = i18n.T("tray.test"), "icon-bell"
 	case menuSettings:
-		label, icon = "设置与工具", "nav-settings"
+		label, icon = i18n.T("nav.settings"), "nav-settings"
 	case menuExit:
-		label, icon = "退出客户端", "icon-power"
+		label, icon = i18n.T("tray.exit"), "icon-power"
 	}
 
 	selected := dis.ItemState&odsSelected != 0

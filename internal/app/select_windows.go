@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 const (
@@ -631,7 +633,7 @@ func (a *guiApp) paintSelectPopup(owner, popup uintptr) {
 
 	_, _, visRows, rowH, padY := a.selectPopupMetrics(owner, st)
 	if len(st.items) == 0 {
-		drawText(mem, "暂无可选项", rectWH(a.sc(14), padY, w-a.sc(28), rowH), colorTextMuted, a.fontReg, dtLeft|dtVCenter|dtSingleLine)
+		drawText(mem, i18n.T("select.empty"), rectWH(a.sc(14), padY, w-a.sc(28), rowH), colorTextMuted, a.fontReg, dtLeft|dtVCenter|dtSingleLine)
 		return
 	}
 	for row := 0; row < visRows; row++ {

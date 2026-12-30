@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/MasoFod/ntfy-tray/assets"
 	"github.com/MasoFod/ntfy-tray/internal/core"
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 // Windows 11 对 unpackaged 桌面应用的自定义 AUMID 有严格要求：
@@ -77,7 +79,7 @@ func setShellLinkStringProp(store uintptr, key *propertyKey, val string) error {
 	hr := comCall(store, 6, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(&pv))) // IPropertyStore::SetValue (slot 6)
 	runtime.KeepAlive(u16)
 	if !hrOK(hr) {
-		return fmt.Errorf("IPropertyStore.SetValue 失败: 0x%08X", uint32(hr))
+		return fmt.Errorf(i18n.T("lnk.err_set_prop"), uint32(hr))
 	}
 	return nil
 }
@@ -114,12 +116,12 @@ func newShellLink() (slw uintptr, pf uintptr, err error) {
 		uintptr(unsafe.Pointer(&slw)),
 	)
 	if !hrOK(hr) || slw == 0 {
-		return 0, 0, fmt.Errorf("创建 ShellLink 失败: 0x%08X", uint32(hr))
+		return 0, 0, fmt.Errorf(i18n.T("lnk.err_create"), uint32(hr))
 	}
 	pf, ok := comQueryInterface(slw, &iidIPersistFile)
 	if !ok {
 		comRelease(slw)
-		return 0, 0, fmt.Errorf("ShellLink 查询 IPersistFile 失败")
+		return 0, 0, errors.New(i18n.T("lnk.err_query_pf"))
 	}
 	return slw, pf, nil
 }
@@ -178,19 +180,19 @@ func saveToastShortcut(lnkPath, exePath string) error {
 	hrSet := comCall(slw, 20, uintptr(unsafe.Pointer(hsTarget))) // IShellLinkW::SetPath (slot 20)
 	runtime.KeepAlive(hsTarget)
 	if !hrOK(hrSet) {
-		return fmt.Errorf("ShellLink.SetPath 失败: 0x%08X", uint32(hrSet))
+		return fmt.Errorf(i18n.T("lnk.err_set_path"), uint32(hrSet))
 	}
 
 	dirU, _ := syscall.UTF16PtrFromString(filepath.Dir(exePath))
 	comCall(slw, 9, uintptr(unsafe.Pointer(dirU))) // SetWorkingDirectory (slot 9)
-	descU, _ := syscall.UTF16PtrFromString("ntfy 的 Windows 轻量客户端")
+	descU, _ := syscall.UTF16PtrFromString(i18n.T("app.shortcut_desc"))
 	comCall(slw, 7, uintptr(unsafe.Pointer(descU))) // SetDescription (slot 7)
 	iconU, _ := syscall.UTF16PtrFromString(exePath)
 	comCall(slw, 17, uintptr(unsafe.Pointer(iconU)), 0) // SetIconLocation (slot 17)
 
 	props, ok := comQueryInterface(slw, &iidIPropertyStore)
 	if !ok {
-		return fmt.Errorf("ShellLink 查询 IPropertyStore 失败")
+		return errors.New(i18n.T("lnk.err_query_props"))
 	}
 	defer comRelease(props)
 	if err := setShellLinkStringProp(props, &pkeyAppUserModelID, core.AppID); err != nil {
@@ -198,14 +200,14 @@ func saveToastShortcut(lnkPath, exePath string) error {
 	}
 	hrCommit := comCall(props, 7) // IPropertyStore::Commit (slot 7)
 	if !hrOK(hrCommit) {
-		return fmt.Errorf("IPropertyStore.Commit 失败: 0x%08X", uint32(hrCommit))
+		return fmt.Errorf(i18n.T("lnk.err_commit"), uint32(hrCommit))
 	}
 
 	hsLnk, _ := syscall.UTF16PtrFromString(lnkPath)
 	hrSave := comCall(pf, 6, uintptr(unsafe.Pointer(hsLnk)), 1) // IPersistFile::Save (slot 6)
 	runtime.KeepAlive(hsLnk)
 	if !hrOK(hrSave) {
-		return fmt.Errorf("保存快捷方式失败: 0x%08X", uint32(hrSave))
+		return fmt.Errorf(i18n.T("lnk.err_save"), uint32(hrSave))
 	}
 
 	pLnk, _ := syscall.UTF16PtrFromString(lnkPath)
@@ -254,11 +256,11 @@ func registerAppUserModelID(iconPath string) {
 func ensureToastIdentity() error {
 	exePath, err := os.Executable()
 	if err != nil || exePath == "" {
-		return fmt.Errorf("无法获取程序路径: %v", err)
+		return fmt.Errorf(i18n.T("lnk.err_no_exe"), err)
 	}
 	cfgDir, err := os.UserConfigDir()
 	if err != nil || cfgDir == "" {
-		return fmt.Errorf("无法获取 AppData 目录: %v", err)
+		return fmt.Errorf(i18n.T("lnk.err_no_appdata"), err)
 	}
 	logoPath, err := ensureToastIdentityForPaths(exePath, cfgDir, core.AppDataDir())
 	if err != nil {

@@ -5,6 +5,8 @@ package app
 import (
 	"fmt"
 	"testing"
+
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 func testRectOverlap(a, b winRect) bool {
@@ -57,6 +59,14 @@ func TestDistributeColumnWidths(t *testing.T) {
 }
 
 func TestLayoutsNeverOverlapAcrossDPIAndSizes(t *testing.T) {
+	defer i18n.SetLanguage(i18n.Current())
+	for _, lang := range []string{i18n.LangZhCN, i18n.LangEN} {
+		i18n.SetLanguage(lang)
+		t.Run(lang, testLayoutsNeverOverlapForCurrentLang)
+	}
+}
+
+func testLayoutsNeverOverlapForCurrentLang(t *testing.T) {
 	dpis := []int{96, 120, 144, 168, 192}
 	// 逻辑客户区尺寸：默认、最小尺寸保护、半屏/三分屏/四分之一屏 Snap、高缩放矮屏。
 	sizes := [][2]int{
@@ -171,12 +181,12 @@ func TestLayoutsNeverOverlapAcrossDPIAndSizes(t *testing.T) {
 			for _, r := range connItems {
 				assertInside(t, tag+" conn item", r, st.connCard, 0)
 			}
-			storeItems := []winRect{st.storeHeader, st.pathLabel, st.pathValue, st.autoStartChk, st.openConfigBtn, st.checkUpdateBtn, st.storeTip}
+			storeItems := []winRect{st.storeHeader, st.langLabel, st.langCombo, st.langHint, st.pathLabel, st.pathValue, st.autoStartChk, st.openConfigBtn, st.checkUpdateBtn, st.storeTip}
 			assertNoPairOverlap(t, tag+" settings storage card", storeItems...)
 			for _, r := range storeItems {
 				assertInside(t, tag+" store item", r, st.storageCard, 0)
 			}
-			for _, r := range []winRect{st.autoStartChk, st.checkUpdateBtn} {
+			for _, r := range []winRect{st.langLabel, st.langCombo, st.autoStartChk, st.checkUpdateBtn} {
 				if !nonEmptyRect(r) {
 					t.Errorf("%s: primary settings control collapsed to empty rect: %+v", tag, r)
 				}

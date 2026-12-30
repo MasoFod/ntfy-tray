@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/MasoFod/ntfy-tray/internal/core"
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 // 以下 IID 与 vtable 槽位均直接取自系统 C:\Windows\System32\WinMetadata 元数据。
@@ -81,7 +83,7 @@ func createHString(s string) (uintptr, error) {
 	)
 	runtime.KeepAlive(u16)
 	if !hrOK(r1) {
-		return 0, fmt.Errorf("WindowsCreateString 失败: 0x%08X", uint32(r1))
+		return 0, fmt.Errorf(i18n.T("toast.err_create_string"), uint32(r1))
 	}
 	return hs, nil
 }
@@ -204,7 +206,7 @@ func roGetFactory(className string, iid *core.GUID) (uintptr, error) {
 		uintptr(unsafe.Pointer(&ptr)),
 	)
 	if !hrOK(r1) || ptr == 0 {
-		return 0, fmt.Errorf("激活 %s 失败 (0x%08X)", className, uint32(r1))
+		return 0, fmt.Errorf(i18n.T("toast.err_activate"), className, uint32(r1))
 	}
 	return ptr, nil
 }
@@ -237,7 +239,7 @@ func (s *winRTToastState) createNotifier(appID string) (uintptr, error) {
 	var n uintptr
 	hr := comCall(s.mgrStatics, 7, hs, uintptr(unsafe.Pointer(&n)))
 	if !hrOK(hr) || n == 0 {
-		return 0, fmt.Errorf("CreateToastNotifier(%s) 失败: 0x%08X", appID, uint32(hr))
+		return 0, fmt.Errorf(i18n.T("toast.err_create_notifier"), appID, uint32(hr))
 	}
 	return n, nil
 }
@@ -257,19 +259,19 @@ func (s *winRTToastState) show(j toastJob) error {
 	var xmlInst uintptr
 	r1, _, _ := pRoActivateInstance.Call(hsCls, uintptr(unsafe.Pointer(&xmlInst)))
 	if !hrOK(r1) || xmlInst == 0 {
-		return fmt.Errorf("RoActivateInstance(XmlDocument) 失败: 0x%08X", uint32(r1))
+		return fmt.Errorf(i18n.T("toast.err_ro_activate"), uint32(r1))
 	}
 	defer comRelease(xmlInst)
 
 	xmlIO, ok := comQueryInterface(xmlInst, &iidXmlDocumentIO)
 	if !ok {
-		return fmt.Errorf("IXmlDocumentIO 接口查询失败")
+		return errors.New(i18n.T("toast.err_xml_io"))
 	}
 	defer comRelease(xmlIO)
 
 	xmlDoc, ok := comQueryInterface(xmlInst, &iidXmlDocument)
 	if !ok {
-		return fmt.Errorf("IXmlDocument 接口查询失败")
+		return errors.New(i18n.T("toast.err_xml_doc"))
 	}
 	defer comRelease(xmlDoc)
 
@@ -280,14 +282,14 @@ func (s *winRTToastState) show(j toastJob) error {
 	hrLoad := comCall(xmlIO, 6, hsXML)
 	freeHString(hsXML)
 	if !hrOK(hrLoad) {
-		return fmt.Errorf("LoadXml 失败: 0x%08X", uint32(hrLoad))
+		return fmt.Errorf(i18n.T("toast.err_load_xml"), uint32(hrLoad))
 	}
 
 	// 2) IToastNotificationFactory.CreateToastNotification (槽位 6) 创建 Toast 对象。
 	var toastObj uintptr
 	hrCreate := comCall(s.toastFactory, 6, xmlDoc, uintptr(unsafe.Pointer(&toastObj)))
 	if !hrOK(hrCreate) || toastObj == 0 {
-		return fmt.Errorf("CreateToastNotification 失败: 0x%08X", uint32(hrCreate))
+		return fmt.Errorf(i18n.T("toast.err_create_toast"), uint32(hrCreate))
 	}
 	defer comRelease(toastObj)
 
@@ -322,9 +324,9 @@ func (s *winRTToastState) show(j toastJob) error {
 		if hrOK(hrAlt) {
 			return nil
 		}
-		return fmt.Errorf("Show 返回 0x%08X / 0x%08X", uint32(hrPrimary), uint32(hrAlt))
+		return fmt.Errorf(i18n.T("toast.err_show_both"), uint32(hrPrimary), uint32(hrAlt))
 	}
-	return fmt.Errorf("Show 返回 0x%08X", uint32(hrPrimary))
+	return fmt.Errorf(i18n.T("toast.err_show_one"), uint32(hrPrimary))
 }
 
 func (t *toastService) run() {
@@ -348,7 +350,7 @@ func (t *toastService) run() {
 	if err := ensureToastIdentity(); err != nil {
 		state.skipPrimary = true
 		if t.onNote != nil {
-			t.onNote("通知身份注册失败，已启用兼容通知通道：" + core.TruncateRunes(err.Error(), 40))
+			t.onNote(i18n.T("toast.identity_note") + core.TruncateRunes(err.Error(), 40))
 		}
 	}
 
@@ -362,7 +364,7 @@ func (t *toastService) run() {
 				// 最终回退：Shell_NotifyIcon 系统气泡通知（由系统外壳原生弹出）
 				showTrayBalloon(job.title, job.body, job.priority)
 				if t.onNote != nil {
-					t.onNote("已用系统气泡弹出（Toast 接口返回 " + core.TruncateRunes(err.Error(), 48) + "）")
+					t.onNote(i18n.Tf("toast.balloon_note_fmt", core.TruncateRunes(err.Error(), 48)))
 				}
 			}
 		}

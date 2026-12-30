@@ -1,17 +1,20 @@
 name: CI
 
+# GitHub Flow：只在 main 分支推送与指向 main 的 Pull Request 上自动运行（避免分支 push + PR 双跑），
+# 同时保留手动触发入口。同一 PR / 分支有新提交时自动取消旧运行。
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,11 +40,23 @@ jobs:
           test ! -f go.sum
           ! grep -q '^[[:space:]]*require\b' go.mod
 
+      - name: Check gofmt formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          unformatted=$(gofmt -l internal cmd scripts assets)
+          if [ -n "$unformatted" ]; then
+            echo "::error::The following Go files are not formatted with gofmt:"
+            echo "$unformatted"
+            echo "Run: gofmt -w internal cmd scripts assets"
+            exit 1
+          fi
+
       - name: go vet (cross-platform packages)
-        run: go vet ./internal/core ./internal/icon ./assets ./cmd/ntfy-tray ./scripts/genicons
+        run: go vet ./internal/core ./internal/icon ./internal/i18n ./assets ./cmd/ntfy-tray ./scripts/genicons
 
       - name: go test -race (cross-platform packages)
-        run: go test -race -count=1 ./internal/core ./internal/icon
+        run: go test -race -count=1 ./internal/core ./internal/icon ./internal/i18n
 
   windows-test:
     name: Unit & Win32 Tests (Windows)
@@ -153,3 +168,30 @@ jobs:
             dist/ntfy-tray-windows-${{ matrix.goarch }}.zip
             dist/ntfy-tray-windows-${{ matrix.goarch }}.zip.sha256
           if-no-files-found: error
+
+  # 汇总门禁：名称固定为 "CI Passed"，供 main 分支保护 / Rulesets 作为唯一 Required check，
+  # 避免 Go 版本或架构矩阵调整后分支保护里的检查名失效。
+  # 注意必须配合 if: always() 并显式检查结果：否则上游失败时本 job 会被 skip，而 GitHub 会把 skipped 视为通过。
+  ci-pass:
+    name: CI Passed
+    if: always()
+    needs: [core-linux, windows-test, windows-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all CI jobs succeeded
+        env:
+          JOB_RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Upstream job results: $JOB_RESULTS"
+          count=0
+          for r in $JOB_RESULTS; do
+            count=$((count + 1))
+            if [ "$r" != "success" ]; then
+              echo "::error::Required CI job did not succeed (results: $JOB_RESULTS)."
+              exit 1
+            fi
+          done
+          if [ "$count" -ne 3 ]; then
+            echo "::error::Unexpected number of upstream CI jobs: $count"
+            exit 1
+          fi

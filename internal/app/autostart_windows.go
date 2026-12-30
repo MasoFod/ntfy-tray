@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/MasoFod/ntfy-tray/internal/core"
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 var (
@@ -142,7 +143,7 @@ func regReadValueBytes(hKey uintptr, name string) ([]byte, uint32, bool, error) 
 		return nil, 0, false, err
 	}
 	if size > 1<<20 {
-		return nil, 0, false, errors.New("注册表值大小异常")
+		return nil, 0, false, errors.New(i18n.T("reg.size_abnormal"))
 	}
 	if size == 0 {
 		return []byte{}, typ, true, nil
@@ -225,13 +226,13 @@ func autoStartEnabled() (bool, error) {
 func setAutoStart(enable bool) error {
 	h, err := createRunKey(autoStartRunKeyPath, regKeyQueryValue|regKeySetValue)
 	if err != nil {
-		return fmt.Errorf("打开注册表 Run 项失败：%w", err)
+		return fmt.Errorf(i18n.T("autostart.open_key_fail"), err)
 	}
 	defer closeRegKey(h)
 
 	if !enable {
 		if err := regDeleteValue(h, autoStartValueName); err != nil {
-			return fmt.Errorf("删除开机启动项失败：%w", err)
+			return fmt.Errorf(i18n.T("autostart.delete_fail"), err)
 		}
 		if ha, aerr := openRunKey(autoStartApprovedKeyPath, regKeySetValue); aerr == nil {
 			_ = regDeleteValue(ha, autoStartValueName)
@@ -242,7 +243,7 @@ func setAutoStart(enable bool) error {
 
 	exePath, err := os.Executable()
 	if err != nil || strings.TrimSpace(exePath) == "" {
-		return errors.New("无法获取当前程序路径")
+		return errors.New(i18n.T("common.no_exe_path"))
 	}
 	exePath = filepath.Clean(exePath)
 	data, err := encodeUTF16NullBytes(formatStartupCommand(exePath))
@@ -250,7 +251,7 @@ func setAutoStart(enable bool) error {
 		return err
 	}
 	if err := regWriteValueBytes(h, autoStartValueName, regTypeSZ, data); err != nil {
-		return fmt.Errorf("写入开机启动项失败：%w", err)
+		return fmt.Errorf(i18n.T("autostart.write_fail"), err)
 	}
 
 	// 将 StartupApproved 同步置为启用（首字节 02，后 11 字节为保留/时间戳字段）。
@@ -260,7 +261,7 @@ func setAutoStart(enable bool) error {
 		werr := regWriteValueBytes(ha, autoStartValueName, regTypeBinary, enabledBlob)
 		closeRegKey(ha)
 		if werr != nil {
-			return fmt.Errorf("同步启动项启用状态失败：%w", werr)
+			return fmt.Errorf(i18n.T("autostart.approved_fail"), werr)
 		}
 	}
 	return nil
@@ -297,7 +298,7 @@ func (a *guiApp) refreshAutoStartCheckbox() {
 	}
 	enabled, err := autoStartEnabled()
 	if err != nil {
-		a.setStatus("读取开机启动状态失败：" + core.TruncateRunes(err.Error(), 60))
+		a.setStatus(i18n.T("status.autostart_read_fail") + core.TruncateRunes(err.Error(), 60))
 		return
 	}
 	setCheckbox(a.chkAutoStart, enabled)
@@ -310,13 +311,13 @@ func (a *guiApp) onToggleAutoStart() {
 	want := isChecked(a.chkAutoStart)
 	if err := setAutoStart(want); err != nil {
 		setCheckbox(a.chkAutoStart, !want) // 回滚显示状态
-		a.setStatus("设置开机自动启动失败：" + core.TruncateRunes(err.Error(), 70))
-		messageBox(a.hwnd, "设置开机自动启动失败：\n"+err.Error(), "开机自动启动", mbOK|mbIconWarning)
+		a.setStatus(i18n.T("status.autostart_set_fail") + core.TruncateRunes(err.Error(), 70))
+		messageBox(a.hwnd, fmt.Sprintf(i18n.T("dlg.autostart_fail_body_fmt"), err.Error()), i18n.T("dlg.autostart_title"), mbOK|mbIconWarning)
 		return
 	}
 	if want {
-		a.setStatus("已开启开机自动启动（写入当前用户注册表 Run 项）")
+		a.setStatus(i18n.T("status.autostart_enabled"))
 	} else {
-		a.setStatus("已关闭开机自动启动（已移除当前用户注册表 Run 项）")
+		a.setStatus(i18n.T("status.autostart_disabled"))
 	}
 }
