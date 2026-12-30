@@ -3,13 +3,13 @@
 package app
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
 	"unsafe"
 
 	"github.com/MasoFod/ntfy-tray/internal/core"
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 type overviewLayout struct {
@@ -66,7 +66,9 @@ type settingsLayout struct {
 	testBtn, settingsBtn              winRect
 	connHeader, connBody              winRect
 	connBtn                           winRect
-	storeHeader, pathLabel, pathValue winRect
+	storeHeader                       winRect
+	langLabel, langCombo, langHint    winRect
+	pathLabel, pathValue              winRect
 	openConfigBtn, checkUpdateBtn     winRect
 	autoStartChk                      winRect
 	storeTip                          winRect
@@ -173,6 +175,9 @@ func (a *guiApp) overviewGeo(w, h int) overviewLayout {
 	g.msgCard = rectWH(m+leftW+gap, row2Top, innerW-leftW, row2Bot-row2Top)
 
 	btnW, btnH := a.sc(92), a.sc(28)
+	if i18n.Current() == i18n.LangEN {
+		btnW = a.sc(116)
+	}
 	g.allSubsBtn = rectWH(int(g.subCard.Right)-a.sc(14)-btnW, int(g.subCard.Top)+a.sc(11), btnW, btnH)
 	g.allHistBtn = rectWH(int(g.msgCard.Right)-a.sc(14)-btnW, int(g.msgCard.Top)+a.sc(11), btnW, btnH)
 	g.subList = winRect{Left: g.subCard.Left + int32(a.sc(10)), Top: g.subCard.Top + int32(a.sc(48)), Right: g.subCard.Right - int32(a.sc(10)), Bottom: g.subCard.Bottom - int32(a.sc(12))}
@@ -188,7 +193,11 @@ func (a *guiApp) messagesGeo(w, h int) messagesLayout {
 	tbTop := int(g.toolbar.Top) + a.sc(12)
 
 	availBar := maxInt(0, tbRight-tbLeft)
-	clearW := clampInt(availBar/5, minInt(a.sc(76), availBar/2), minInt(a.sc(96), availBar))
+	maxClearW := a.sc(96)
+	if i18n.Current() == i18n.LangEN {
+		maxClearW = a.sc(116)
+	}
+	clearW := clampInt(availBar/5, minInt(a.sc(76), availBar/2), minInt(maxClearW, availBar))
 	g.clearBtn = rectWH(tbRight-clearW, tbTop, clearW, a.sc(36))
 	leftEnd := int(g.clearBtn.Left) - a.sc(12)
 	g.searchOuter, g.comboOuter = a.toolbarSearchAndCombo(tbLeft, leftEnd, tbTop)
@@ -271,6 +280,9 @@ func (a *guiApp) subsGeo(w, h int) subsLayout {
 	tw := maxInt(0, tbRight-tbLeft)
 
 	newW, reW, bGap := a.sc(126), a.sc(100), a.sc(8)
+	if i18n.Current() == i18n.LangEN {
+		newW, reW = a.sc(164), a.sc(128)
+	}
 	maxRightW := tw * 50 / 100
 	if reW+newW+bGap > maxRightW {
 		availR := maxInt(0, maxRightW-bGap)
@@ -458,9 +470,9 @@ func (a *guiApp) settingsGeo(w, h int) settingsLayout {
 	w2 := innerW - w1
 
 	availStack := maxInt(0, h-2*m-gap)
-	topCardH := availStack * 46 / 100
-	if topCardH > a.sc(206) {
-		topCardH = a.sc(206)
+	topCardH := availStack * 44 / 100
+	if topCardH > a.sc(196) {
+		topCardH = a.sc(196)
 	}
 	g.notifyCard = rectWH(m, m, w1, topCardH)
 	g.connCard = rectWH(m+w1+gap, m, w2, topCardH)
@@ -468,7 +480,11 @@ func (a *guiApp) settingsGeo(w, h int) settingsLayout {
 	btnH := a.sc(34)
 	nbL, nbR := int(g.notifyCard.Left)+a.sc(18), int(g.notifyCard.Right)-a.sc(18)
 	ntBtnTop := int(g.notifyCard.Bottom) - a.sc(12) - btnH
-	g.testBtn, g.settingsBtn = a.rightAlignedPair(nbL, nbR, a.sc(10), a.sc(120), a.sc(132), ntBtnTop, btnH)
+	testW, settingsW := a.sc(120), a.sc(132)
+	if i18n.Current() == i18n.LangEN {
+		testW, settingsW = a.sc(156), a.sc(176)
+	}
+	g.testBtn, g.settingsBtn = a.rightAlignedPair(nbL, nbR, a.sc(10), testW, settingsW, ntBtnTop, btnH)
 	g.notifyHeader = rectWH(nbL, int(g.notifyCard.Top)+a.sc(12), maxInt(0, nbR-nbL), a.sc(22))
 	nBodyTop := int(g.notifyHeader.Bottom) + a.sc(6)
 	nBodyBot := int(g.testBtn.Top) - a.sc(8)
@@ -478,7 +494,11 @@ func (a *guiApp) settingsGeo(w, h int) settingsLayout {
 
 	cnL, cnR := int(g.connCard.Left)+a.sc(18), int(g.connCard.Right)-a.sc(18)
 	cnBtnTop := int(g.connCard.Bottom) - a.sc(12) - btnH
-	connW := minInt(a.sc(132), maxInt(0, cnR-cnL))
+	connPref := a.sc(132)
+	if i18n.Current() == i18n.LangEN {
+		connPref = a.sc(144)
+	}
+	connW := minInt(connPref, maxInt(0, cnR-cnL))
 	g.connBtn = rectWH(cnL, cnBtnTop, connW, btnH)
 	g.connHeader = rectWH(cnL, int(g.connCard.Top)+a.sc(12), maxInt(0, cnR-cnL), a.sc(22))
 	cBodyTop := int(g.connHeader.Bottom) + a.sc(6)
@@ -495,13 +515,17 @@ func (a *guiApp) settingsGeo(w, h int) settingsLayout {
 	sw := maxInt(0, sr-sl)
 	g.storeHeader = rectWH(sl, int(sc.Top)+a.sc(12), sw, a.sc(22))
 
-	stBtnTop := int(sc.Bottom) - a.sc(14) - btnH
+	stBtnTop := int(sc.Bottom) - a.sc(12) - btnH
 	btnGap := a.sc(8)
 	updW := a.sc(112)
 	updLeft := maxInt(sl, sr-updW)
 	g.checkUpdateBtn = rectWH(updLeft, stBtnTop, maxInt(0, sr-updLeft), btnH)
 
-	chkW := minInt(a.sc(128), maxInt(0, sr-sl))
+	chkPref := a.sc(128)
+	if i18n.Current() == i18n.LangEN {
+		chkPref = a.sc(152)
+	}
+	chkW := minInt(chkPref, maxInt(0, sr-sl))
 	chkH := a.sc(22)
 	chkTop := stBtnTop + (btnH-chkH)/2
 	g.autoStartChk = rectWH(sl, chkTop, chkW, chkH)
@@ -513,10 +537,26 @@ func (a *guiApp) settingsGeo(w, h int) settingsLayout {
 		g.openConfigBtn = rectWH(cfgRightLimit-cw, stBtnTop, cw, btnH)
 	}
 
+	// 中部信息区自上而下依次放置：语言选择 -> 配置路径 -> 版本/更新状态。
+	// 每步都检查与底部按钮栏的剩余空间，不足时自动收起次要行，保证互不重叠。
 	curY := int(g.storeHeader.Bottom) + a.sc(6)
 	limit := stBtnTop - a.sc(6)
+	plW := minInt(a.sc(76), maxInt(0, sw/3))
 	if limit-curY >= a.sc(22) {
-		plW := minInt(a.sc(76), maxInt(0, sw/3))
+		g.langLabel = rectWH(sl, curY, plW, a.sc(22))
+		cmbLeft := int(g.langLabel.Right) + a.sc(8)
+		availMid := sr - cmbLeft
+		if availMid >= a.sc(60) {
+			cmbW := minInt(a.sc(180), availMid)
+			g.langCombo = rectWH(cmbLeft, curY, cmbW, a.sc(22))
+			hintLeft := int(g.langCombo.Right) + a.sc(12)
+			if sr-hintLeft >= a.sc(120) {
+				g.langHint = rectWH(hintLeft, curY, sr-hintLeft, a.sc(22))
+			}
+			curY += a.sc(28)
+		}
+	}
+	if limit-curY >= a.sc(22) {
 		g.pathLabel = rectWH(sl, curY, plW, a.sc(22))
 		pvLeft := int(g.pathLabel.Right) + a.sc(8)
 		if sr-pvLeft > 0 {
@@ -708,6 +748,7 @@ func (a *guiApp) layoutPage(kind pageID, hwnd uintptr) {
 		a.place(a.btnOpenConfig, g.openConfigBtn)
 		a.place(a.btnCheckUpdate, g.checkUpdateBtn)
 		a.place(a.chkAutoStart, g.autoStartChk)
+		a.placeCombo(a.cmbLanguage, g.langCombo)
 	}
 	pInvalidateRect.Call(hwnd, 0, 0)
 }
@@ -795,40 +836,52 @@ func (a *guiApp) paintMain() {
 		a.drawSVGIcon(mem, "app-logo", a.sc(20), a.sc(22), a.sc(38), a.sc(38), colorCardBg)
 	}
 	drawText(mem, "ntfy-tray", rectWH(a.sc(66), a.sc(18), maxInt(0, sw-a.sc(76)), a.sc(30)), colorCardBg, a.fontBrand, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	drawText(mem, "Windows 轻量客户端", rectWH(a.sc(66), a.sc(46), maxInt(0, sw-a.sc(76)), a.sc(20)), rgbColor(139, 170, 150), a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	drawText(mem, "工作台", rectWH(a.sc(22), a.sc(96), sw-a.sc(40), a.sc(20)), colorSidebarMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine)
-	drawText(mem, "偏好设置", rectWH(a.sc(22), a.sc(264), sw-a.sc(40), a.sc(20)), colorSidebarMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine)
+	drawText(mem, i18n.T("app.subtitle"), rectWH(a.sc(66), a.sc(46), maxInt(0, sw-a.sc(76)), a.sc(20)), rgbColor(139, 170, 150), a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(mem, i18n.T("sidebar.workspace"), rectWH(a.sc(22), a.sc(96), sw-a.sc(40), a.sc(20)), colorSidebarMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine)
+	drawText(mem, i18n.T("sidebar.preferences"), rectWH(a.sc(22), a.sc(264), sw-a.sc(40), a.sc(20)), colorSidebarMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine)
 
-	// 侧栏底部状态卡与“设置与工具”按钮保持至少 20px 间距，紧凑高度下自动隐藏。
+	// 侧栏底部状态卡与“设置”按钮保持至少 20px 间距，紧凑高度下自动隐藏。
 	cardTop := h - stH - a.sc(106)
 	if cardTop >= a.sc(290+40+20) {
 		card := rectWH(a.sc(14), cardTop, sw-a.sc(28), a.sc(90))
 		fillRoundRect(mem, card, a.sc(10), colorSidebarCardBg, rgbColor(38, 68, 52))
 		fillCircle(mem, int(card.Left)+a.sc(20), int(card.Top)+a.sc(24), a.sc(4), colorAccentBright)
-		drawText(mem, "后台服务运行中", rectWH(int(card.Left)+a.sc(32), int(card.Top)+a.sc(12), rectW(card)-a.sc(44), a.sc(24)), colorCardBg, a.fontBold, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-		drawText(mem, fmt.Sprintf("%d / %d 个订阅已连接", a.statConn, a.statEnabled), rectWH(int(card.Left)+a.sc(16), int(card.Top)+a.sc(38), rectW(card)-a.sc(28), a.sc(20)), colorSidebarText, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-		drawText(mem, "关闭窗口后仍在后台运行", rectWH(int(card.Left)+a.sc(16), int(card.Top)+a.sc(60), rectW(card)-a.sc(28), a.sc(20)), colorSidebarMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+		drawText(mem, i18n.T("sidebar.service_running"), rectWH(int(card.Left)+a.sc(32), int(card.Top)+a.sc(12), rectW(card)-a.sc(44), a.sc(24)), colorCardBg, a.fontBold, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+		drawText(mem, i18n.Tf("sidebar.subs_connected", a.statConn, a.statEnabled), rectWH(int(card.Left)+a.sc(16), int(card.Top)+a.sc(38), rectW(card)-a.sc(28), a.sc(20)), colorSidebarText, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+		drawText(mem, i18n.T("sidebar.bg_hint"), rectWH(int(card.Left)+a.sc(16), int(card.Top)+a.sc(60), rectW(card)-a.sc(28), a.sc(20)), colorSidebarMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 	}
 
 	title, subtitle := "", ""
 	switch a.currentPage {
 	case pageOverview:
-		title, subtitle = "概览", "连接健康度、订阅状态与最新消息一览"
+		title, subtitle = i18n.T("header.overview.title"), i18n.T("header.overview.sub")
 	case pageMessages:
-		title, subtitle = "消息中心", "检索本次运行收到的消息，单击左侧记录查看完整内容"
+		title, subtitle = i18n.T("header.messages.title"), i18n.T("header.messages.sub")
 	case pageSubs:
-		title, subtitle = "订阅管理", "管理服务器连接、主题与通知方式"
+		title, subtitle = i18n.T("header.subs.title"), i18n.T("header.subs.sub")
 	case pageEditor:
 		if a.editingSubID == "" {
-			title = "新建订阅"
+			title = i18n.T("header.editor.new")
 		} else {
-			title = "编辑订阅"
+			title = i18n.T("header.editor.edit")
 		}
-		subtitle = "订阅管理  /  配置连接参数与接收偏好"
+		subtitle = i18n.T("header.editor.sub")
 	case pageSettings:
-		title, subtitle = "设置与工具", "系统通知、开机启动、版本更新与本地存储"
+		title, subtitle = i18n.T("header.settings.title"), i18n.T("header.settings.sub")
 	}
-	pillW := a.sc(176)
+	pillBg, pillFg, pillDot := colorAccentSoft, colorAccentHover, colorAccent
+	pillText := ""
+	switch {
+	case a.statEnabled > 0 && a.statConn == a.statEnabled:
+		pillText = i18n.Tf("header.pill_connected", a.statConn, a.statEnabled)
+	case a.statEnabled > 0:
+		pillBg, pillFg, pillDot = colorAmberSoft, colorAmber, colorAmber
+		pillText = i18n.Tf("header.pill_connected", a.statConn, a.statEnabled)
+	default:
+		pillBg, pillFg, pillDot = rgbColor(240, 244, 242), colorTextSecondary, colorTextMuted
+		pillText = i18n.T("header.pill_none")
+	}
+	pillW := maxInt(a.sc(140), measureTextPx(mem, pillText, a.fontSmall)+a.sc(52))
 	pill := rectWH(w-a.sc(26)-pillW, a.sc(23), pillW, a.sc(30))
 	titleLeft := sw + a.sc(28)
 	titleRight := int(pill.Left) - a.sc(16)
@@ -840,17 +893,6 @@ func (a *guiApp) paintMain() {
 	drawText(mem, subtitle, rectWH(titleLeft, a.sc(46), maxInt(0, titleRight-titleLeft), a.sc(20)), colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
 	if nonEmptyRect(pill) {
-		pillBg, pillFg, pillDot, pillText := colorAccentSoft, colorAccentHover, colorAccent, ""
-		switch {
-		case a.statEnabled > 0 && a.statConn == a.statEnabled:
-			pillText = fmt.Sprintf("%d / %d 已连接", a.statConn, a.statEnabled)
-		case a.statEnabled > 0:
-			pillBg, pillFg, pillDot = colorAmberSoft, colorAmber, colorAmber
-			pillText = fmt.Sprintf("%d / %d 已连接", a.statConn, a.statEnabled)
-		default:
-			pillBg, pillFg, pillDot = rgbColor(240, 244, 242), colorTextSecondary, colorTextMuted
-			pillText = "暂无启用订阅"
-		}
 		fillRoundRect(mem, pill, rectH(pill)/2, pillBg, noBorder)
 		cy := int(pill.Top+pill.Bottom) / 2
 		fillCircle(mem, int(pill.Left)+a.sc(18), cy, a.sc(4), pillDot)
@@ -865,15 +907,15 @@ func (a *guiApp) paintMain() {
 	fillCircle(mem, sw+a.sc(22), statusY+stH/2, a.sc(3), statusDotColor)
 	statusText := a.statusText
 	if statusText == "" {
-		statusText = "就绪"
+		statusText = i18n.T("status.ready")
 	}
 	hint := ""
 	if a.currentPage == pageEditor {
-		hint = "Esc 返回订阅列表"
+		hint = i18n.T("status.esc_hint")
 	}
 	hintW, hintX := 0, w
 	if hint != "" {
-		hintW = a.sc(170)
+		hintW = measureTextPx(mem, hint, a.fontSmall) + a.sc(16)
 		hintX = w - a.sc(16) - hintW
 		if hintX < sw+a.sc(150) {
 			hintW = 0
@@ -914,9 +956,9 @@ func (a *guiApp) paintOverview(hdc uintptr, w, h int) {
 		numColor         uint32
 	}
 	specs := [3]kpiSpec{
-		{colorAccentSoft, colorAccent, "icon-check", "已连接", strconv.Itoa(a.statConn), fmt.Sprintf("已启用 %d 个", a.statEnabled), colorAccentHover},
-		{colorBlueSoft, colorBlue, "nav-subs", "订阅总数", strconv.Itoa(a.statTotal), fmt.Sprintf("静默 %d · 停用 %d", a.statMute, a.statStopped), colorText},
-		{colorPurpleSoft, colorPurple, "nav-messages", "消息记录", strconv.Itoa(len(a.history)), "本地保存 · 最多 300 条", colorText},
+		{colorAccentSoft, colorAccent, "icon-check", i18n.T("ov.kpi.connected"), strconv.Itoa(a.statConn), i18n.Tf("ov.kpi.enabled_fmt", a.statEnabled), colorAccentHover},
+		{colorBlueSoft, colorBlue, "nav-subs", i18n.T("ov.kpi.total"), strconv.Itoa(a.statTotal), i18n.Tf("ov.kpi.mute_stopped", a.statMute, a.statStopped), colorText},
+		{colorPurpleSoft, colorPurple, "nav-messages", i18n.T("ov.kpi.hist"), strconv.Itoa(len(a.history)), i18n.T("ov.kpi.hist_cap"), colorText},
 	}
 	for i, k := range g.kpis {
 		a.drawCard(hdc, k)
@@ -931,9 +973,11 @@ func (a *guiApp) paintOverview(hdc uintptr, w, h int) {
 	}
 
 	a.drawCard(hdc, g.subCard)
-	drawText(hdc, "订阅运行状态", rectWH(int(g.subCard.Left)+a.sc(18), int(g.subCard.Top)+a.sc(12), maxInt(0, rectW(g.subCard)-a.sc(130)), a.sc(28)), colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine)
+	subTitleW := int(g.allSubsBtn.Left) - int(g.subCard.Left) - a.sc(32)
+	drawText(hdc, i18n.T("ov.sub_status_title"), rectWH(int(g.subCard.Left)+a.sc(18), int(g.subCard.Top)+a.sc(12), maxInt(0, subTitleW-a.sc(18)), a.sc(28)), colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine)
 	a.drawCard(hdc, g.msgCard)
-	drawText(hdc, "最新消息", rectWH(int(g.msgCard.Left)+a.sc(18), int(g.msgCard.Top)+a.sc(12), maxInt(0, rectW(g.msgCard)-a.sc(130)), a.sc(28)), colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine)
+	histTitleW := int(g.allHistBtn.Left) - int(g.msgCard.Left) - a.sc(32)
+	drawText(hdc, i18n.T("ov.latest_msgs"), rectWH(int(g.msgCard.Left)+a.sc(18), int(g.msgCard.Top)+a.sc(12), maxInt(0, histTitleW-a.sc(18)), a.sc(28)), colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine)
 }
 
 func (a *guiApp) paintMessages(hdc uintptr, w, h int) {
@@ -943,23 +987,23 @@ func (a *guiApp) paintMessages(hdc uintptr, w, h int) {
 	drawText(hdc, a.histCountText, g.countRect, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
 	a.drawCard(hdc, g.listCard)
-	drawText(hdc, "消息列表", g.listTitle, colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine)
-	drawText(hdc, "单击查看详情", g.listHint, colorTextMuted, a.fontSmall, dtRight|dtVCenter|dtSingleLine)
+	drawText(hdc, i18n.T("msg.list_title"), g.listTitle, colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine)
+	drawText(hdc, i18n.T("msg.list_hint"), g.listHint, colorTextMuted, a.fontSmall, dtRight|dtVCenter|dtSingleLine)
 
 	a.drawCard(hdc, g.detailCard)
 	if a.detailMsg == nil {
-		drawText(hdc, "选择一条消息查看详情", g.detailTitle, colorTextMuted, a.fontReg, dtLeft|dtVCenter|dtSingleLine)
+		drawText(hdc, i18n.T("msg.select_detail"), g.detailTitle, colorTextMuted, a.fontReg, dtLeft|dtVCenter|dtSingleLine)
 		r := g.bodyEdit
 		if nonEmptyRect(r) {
 			hh := minInt(a.sc(60), maxInt(0, rectH(r)-a.sc(12)))
-			drawText(hdc, "左侧消息列表支持关键词与订阅筛选。\n带链接的消息可直接在浏览器中打开。", rectWH(int(r.Left)+a.sc(4), int(r.Top)+a.sc(12), maxInt(0, rectW(r)-a.sc(8)), hh), colorTextMuted, a.fontReg, dtLeft|dtTop|dtWordBreak)
+			drawText(hdc, i18n.T("msg.empty_pane_hint"), rectWH(int(r.Left)+a.sc(4), int(r.Top)+a.sc(12), maxInt(0, rectW(r)-a.sc(8)), hh), colorTextMuted, a.fontReg, dtLeft|dtTop|dtWordBreak)
 		}
 		return
 	}
 	m := *a.detailMsg
 	title := m.Title
 	if strings.TrimSpace(title) == "" {
-		title = "(无标题)"
+		title = i18n.T("msg.no_title")
 	}
 	t := m.Received
 	if t.IsZero() {
@@ -970,11 +1014,11 @@ func (a *guiApp) paintMessages(hdc uintptr, w, h int) {
 		subName = m.Topic
 	}
 	drawText(hdc, title, g.detailTitle, colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	drawText(hdc, t.Format("2006-01-02 15:04:05")+"  ·  优先级："+core.PriorityText(int(m.Priority)), g.detailMeta, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	drawText(hdc, "来源："+subName+"  ·  "+m.Topic, g.detailSub, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	extra := "服务器：" + m.Server
+	drawText(hdc, t.Format("2006-01-02 15:04:05")+"  ·  "+i18n.T("msg.priority_label")+core.PriorityText(int(m.Priority)), g.detailMeta, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(hdc, i18n.T("msg.source_label")+subName+"  ·  "+m.Topic, g.detailSub, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	extra := i18n.T("msg.server_label") + m.Server
 	if len(m.Tags) > 0 {
-		extra += "  ·  标签：" + strings.Join(m.Tags, ", ")
+		extra += "  ·  " + i18n.T("msg.tags_label") + strings.Join(m.Tags, ", ")
 	}
 	drawText(hdc, extra, g.detailServer, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 	if nonEmptyRect(g.bodyEdit) {
@@ -983,9 +1027,9 @@ func (a *guiApp) paintMessages(hdc uintptr, w, h int) {
 
 	if nonEmptyRect(g.linkHint) {
 		if strings.TrimSpace(m.Click) != "" {
-			drawText(hdc, "链接："+m.Click, g.linkHint, colorAccentHover, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+			drawText(hdc, i18n.T("msg.link_label")+m.Click, g.linkHint, colorAccentHover, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 		} else {
-			drawText(hdc, "此消息未附带跳转链接", g.linkHint, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine)
+			drawText(hdc, i18n.T("msg.no_link"), g.linkHint, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine)
 		}
 	}
 }
@@ -996,20 +1040,20 @@ func (a *guiApp) paintSubs(hdc uintptr, w, h int) {
 	a.drawInputBox(hdc, g.searchOuter, focusedWindow() == a.editSubSearch)
 
 	a.drawCard(hdc, g.listCard)
-	drawText(hdc, "订阅列表", g.listTitle, colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine)
+	drawText(hdc, i18n.T("subs.title"), g.listTitle, colorText, a.fontBold, dtLeft|dtVCenter|dtSingleLine)
 	drawText(hdc, a.subCountText, g.listCount, colorTextMuted, a.fontSmall, dtRight|dtVCenter|dtSingleLine|dtEndEllipsis)
 	if nonEmptyRect(g.subList) {
 		drawHLine(hdc, int(g.listCard.Left)+a.sc(12), int(g.listCard.Right)-a.sc(12), g.dividerY, colorLineSoft)
 	}
 	if nonEmptyRect(g.summaryRect) {
-		summary := fmt.Sprintf("已连接 %d · 启用 %d · 共 %d", a.statConn, a.statEnabled, a.statTotal)
+		summary := i18n.Tf("subs.summary_fmt", a.statConn, a.statEnabled, a.statTotal)
 		drawText(hdc, summary, g.summaryRect, colorTextSecondary, a.fontSmall, dtRight|dtVCenter|dtSingleLine|dtEndEllipsis)
 	}
 }
 
 func (a *guiApp) paintEditor(hdc uintptr, w, h int) {
 	g := a.editorGeo(w, h)
-	drawText(hdc, "修改仅在点击「保存并应用」后生效，也可按 Esc 返回列表", g.backNote, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(hdc, i18n.T("ed.back_note"), g.backNote, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
 	fc := g.formCard
 	a.drawCard(hdc, fc)
@@ -1017,12 +1061,12 @@ func (a *guiApp) paintEditor(hdc uintptr, w, h int) {
 	if g.inlineLabels {
 		pad = a.sc(16)
 	}
-	a.drawSectionHeader(hdc, g.sec1Header, "基本信息")
-	a.drawSectionHeader(hdc, g.sec2Header, "接收选项")
+	a.drawSectionHeader(hdc, g.sec1Header, i18n.T("ed.sec_basic"))
+	a.drawSectionHeader(hdc, g.sec2Header, i18n.T("ed.sec_options"))
 
-	nameText, topicText, srvText, tokText := "订阅名称（可选）", "主题 Topic（必填）", "服务器地址", "访问令牌 Token（可选）"
+	nameText, topicText, srvText, tokText := i18n.T("ed.lbl_name"), i18n.T("ed.lbl_topic"), i18n.T("ed.lbl_server"), i18n.T("ed.lbl_token")
 	if g.inlineLabels {
-		nameText, topicText, srvText, tokText = "名称", "主题 *", "服务器", "令牌"
+		nameText, topicText, srvText, tokText = i18n.T("ed.lbl_name_short"), i18n.T("ed.lbl_topic_short"), i18n.T("ed.lbl_server_short"), i18n.T("ed.lbl_token_short")
 	}
 	drawText(hdc, nameText, g.nameLbl, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 	drawText(hdc, topicText, g.topicLbl, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
@@ -1034,14 +1078,14 @@ func (a *guiApp) paintEditor(hdc uintptr, w, h int) {
 	a.drawInputBox(hdc, g.serverOuter, focusedWindow() == a.editServer)
 	a.drawInputBox(hdc, g.tokenOuter, focusedWindow() == a.editToken)
 
-	drawText(hdc, "默认 https://ntfy.sh，支持反向代理子路径", g.hintSrv, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	drawText(hdc, "支持 tk_... 或完整 Bearer / Basic 值", g.hintTok, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(hdc, i18n.T("ed.hint_server"), g.hintSrv, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(hdc, i18n.T("ed.hint_token"), g.hintTok, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
 	if nonEmptyRect(g.sec2Header) {
 		drawHLine(hdc, int(fc.Left)+pad, int(fc.Right)-pad, int(g.sec2Header.Top)-a.sc(6), colorLineSoft)
 	}
-	drawText(hdc, "连接服务器并实时接收消息；取消勾选则暂停该订阅", g.chkEnabledDesc, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
-	drawText(hdc, "保持连接并记入消息中心，但不弹系统通知（适合高频主题）", g.chkMuteDesc, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(hdc, i18n.T("ed.desc_enabled"), g.chkEnabledDesc, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(hdc, i18n.T("ed.desc_mute"), g.chkMuteDesc, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
 	if nonEmptyRect(g.msgBanner) {
 		bTxt := winRect{Left: g.msgBanner.Left + int32(a.sc(26)), Top: g.msgBanner.Top, Right: g.msgBanner.Right - int32(a.sc(10)), Bottom: g.msgBanner.Bottom}
@@ -1053,7 +1097,7 @@ func (a *guiApp) paintEditor(hdc uintptr, w, h int) {
 		} else {
 			fillRoundRect(hdc, g.msgBanner, a.sc(7), colorAccentSoftBg, colorAccentSoft)
 			fillCircle(hdc, int(g.msgBanner.Left)+a.sc(16), cy, a.sc(3), colorAccent)
-			drawText(hdc, "保存后立即连接 / 更新该订阅，并自动保存到 config.json", bTxt, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+			drawText(hdc, i18n.T("ed.save_note"), bTxt, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 		}
 	}
 }
@@ -1061,21 +1105,23 @@ func (a *guiApp) paintEditor(hdc uintptr, w, h int) {
 func (a *guiApp) paintSettings(hdc uintptr, w, h int) {
 	g := a.settingsGeo(w, h)
 	a.drawCard(hdc, g.notifyCard)
-	a.drawSectionHeader(hdc, g.notifyHeader, "系统通知")
-	drawText(hdc, "优先使用 Windows 原生 Toast 通知，失败时自动回退到兼容通知与系统气泡。\n若未看到弹窗，请检查 Windows「通知」总开关、专注助手 / 免打扰模式及应用通知权限。", g.notifyBody, colorTextSecondary, a.fontSmall, dtLeft|dtTop|dtWordBreak|dtEndEllipsis)
+	a.drawSectionHeader(hdc, g.notifyHeader, i18n.T("set.notify_title"))
+	drawText(hdc, i18n.T("set.notify_body"), g.notifyBody, colorTextSecondary, a.fontSmall, dtLeft|dtTop|dtWordBreak|dtEndEllipsis)
 
 	a.drawCard(hdc, g.connCard)
-	a.drawSectionHeader(hdc, g.connHeader, "连接维护")
-	connBody := fmt.Sprintf("断线后按指数退避自动重连，恢复时自动补收遗漏消息并按 ID 去重。\n当前已连接 %d 个订阅，共启用 %d 个订阅。", a.statConn, a.statEnabled)
+	a.drawSectionHeader(hdc, g.connHeader, i18n.T("set.conn_title"))
+	connBody := i18n.Tf("set.conn_body_fmt", a.statConn, a.statEnabled)
 	drawText(hdc, connBody, g.connBody, colorTextSecondary, a.fontSmall, dtLeft|dtTop|dtWordBreak|dtEndEllipsis)
 
 	a.drawCard(hdc, g.storageCard)
-	a.drawSectionHeader(hdc, g.storeHeader, "应用与更新")
-	drawText(hdc, "配置文件", g.pathLabel, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine)
+	a.drawSectionHeader(hdc, g.storeHeader, i18n.T("set.app_title"))
+	drawText(hdc, i18n.T("set.lang_label"), g.langLabel, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(hdc, i18n.T("set.lang_hint"), g.langHint, colorTextMuted, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	drawText(hdc, i18n.T("set.config_label"), g.pathLabel, colorTextSecondary, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 	drawText(hdc, core.ConfigFilePath(), g.pathValue, colorText, a.fontSmall, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 	statusText := a.upd.status
 	if strings.TrimSpace(statusText) == "" {
-		statusText = "当前版本 " + core.Version + " · 支持检查更新与一键更新；勾选下方“开机自动启动”可直接写入注册表。"
+		statusText = i18n.Tf("set.version_default_fmt", core.Version)
 	}
 	drawText(hdc, statusText, g.storeTip, colorTextSecondary, a.fontSmall, dtLeft|dtTop|dtWordBreak|dtEndEllipsis)
 }

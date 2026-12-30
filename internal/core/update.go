@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 // 更新发布仓库信息（对应 release.yml 上传的 ZIP 命名规则）。
@@ -28,8 +30,13 @@ const (
 	maxZipBytes = 256 << 20 // 256 MB
 )
 
+// localizedError 使哨兵错误在保持 errors.Is 可比较的同时按当前语言返回描述。
+type localizedError string
+
+func (e localizedError) Error() string { return i18n.T(string(e)) }
+
 // ErrNoRelease 表示仓库尚未发布任何正式 Release（GitHub API 返回 404）。
-var ErrNoRelease = errors.New("仓库尚未发布任何 Release 版本")
+var ErrNoRelease error = localizedError("core.err_no_release")
 
 // ReleaseAsset 是 GitHub Release 中的单个附件。
 type ReleaseAsset struct {
@@ -57,7 +64,7 @@ func newSecureHTTPClient(timeout time.Duration) *http.Client {
 		Timeout: timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
-				return errors.New("重定向次数过多")
+				return errors.New(i18n.T("core.err_too_many_redirects"))
 			}
 			return validateTransferURL(req.URL.String())
 		},
@@ -68,7 +75,7 @@ func newSecureHTTPClient(timeout time.Duration) *http.Client {
 func validateTransferURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("无效的下载地址: %q", raw)
+		return fmt.Errorf(i18n.T("core.err_invalid_download_url"), raw)
 	}
 	if u.Scheme == "https" {
 		return nil
@@ -82,7 +89,7 @@ func validateTransferURL(raw string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("出于安全考虑，更新请求只允许使用 HTTPS 地址（拒绝 %s）", u.Scheme)
+	return fmt.Errorf(i18n.T("core.err_https_only"), u.Scheme)
 }
 
 func userAgentHeader() string {
@@ -115,7 +122,7 @@ func fetchLatestReleaseFrom(ctx context.Context, client *http.Client, apiURL str
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("无法连接 GitHub：%w", err)
+		return nil, fmt.Errorf(i18n.T("core.err_github_connect"), err)
 	}
 	defer resp.Body.Close()
 
@@ -125,20 +132,20 @@ func fetchLatestReleaseFrom(ctx context.Context, client *http.Client, apiURL str
 		return nil, ErrNoRelease
 	case http.StatusForbidden, http.StatusTooManyRequests:
 		if resp.Header.Get("X-RateLimit-Remaining") == "0" {
-			return nil, errors.New("GitHub API 访问频率已达上限，请稍后再试")
+			return nil, errors.New(i18n.T("core.err_github_rate_limit"))
 		}
-		return nil, fmt.Errorf("GitHub 拒绝请求（HTTP %d），请稍后重试", resp.StatusCode)
+		return nil, fmt.Errorf(i18n.T("core.err_github_forbidden"), resp.StatusCode)
 	default:
-		return nil, fmt.Errorf("GitHub 返回 HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf(i18n.T("core.err_github_http"), resp.StatusCode)
 	}
 
 	var rel ReleaseInfo
 	dec := json.NewDecoder(io.LimitReader(resp.Body, 8<<20))
 	if err := dec.Decode(&rel); err != nil {
-		return nil, fmt.Errorf("解析 Release 信息失败：%w", err)
+		return nil, fmt.Errorf(i18n.T("core.err_release_parse"), err)
 	}
 	if strings.TrimSpace(rel.TagName) == "" {
-		return nil, errors.New("Release 数据缺少版本标签 tag_name")
+		return nil, errors.New(i18n.T("core.err_release_no_tag"))
 	}
 	if strings.TrimSpace(rel.HTMLURL) == "" {
 		rel.HTMLURL = fmt.Sprintf("https://github.com/%s/%s/releases", updateOwner, updateRepo)
@@ -157,20 +164,20 @@ func splitVersionParts(v string) (coreNums []int, pre string, hasPre bool, err e
 		s = s[:i]
 		hasPre = true
 		if pre == "" {
-			return nil, "", false, fmt.Errorf("无效的预发布版本号: %q", v)
+			return nil, "", false, fmt.Errorf(i18n.T("core.err_prerelease_invalid"), v)
 		}
 	}
 	parts := strings.Split(s, ".")
 	if len(parts) < 1 || len(parts) > 4 {
-		return nil, "", false, fmt.Errorf("无法解析版本号: %q", v)
+		return nil, "", false, fmt.Errorf(i18n.T("core.err_version_parse"), v)
 	}
 	for _, p := range parts {
 		if p == "" {
-			return nil, "", false, fmt.Errorf("无法解析版本号: %q", v)
+			return nil, "", false, fmt.Errorf(i18n.T("core.err_version_parse"), v)
 		}
 		n, convErr := strconv.Atoi(p)
 		if convErr != nil || n < 0 {
-			return nil, "", false, fmt.Errorf("无法解析版本号: %q", v)
+			return nil, "", false, fmt.Errorf(i18n.T("core.err_version_parse"), v)
 		}
 		coreNums = append(coreNums, n)
 	}
@@ -275,7 +282,7 @@ func IsUpdateAvailable(currentVersion, latestTag string) bool {
 // SelectUpdateAssets 按当前运行架构（如 amd64 / 386）选择发布包 ZIP 与 SHA256SUMS 校验文件。
 func SelectUpdateAssets(rel *ReleaseInfo, goarch string) (zipAsset, sumsAsset *ReleaseAsset, err error) {
 	if rel == nil {
-		return nil, nil, errors.New("Release 信息为空")
+		return nil, nil, errors.New(i18n.T("core.err_release_nil"))
 	}
 	wantZip := fmt.Sprintf("ntfy-tray_%s_windows_%s.zip", rel.TagName, goarch)
 	archToken := "windows_" + goarch
@@ -298,7 +305,7 @@ func SelectUpdateAssets(rel *ReleaseInfo, goarch string) (zipAsset, sumsAsset *R
 		}
 	}
 	if zipAsset == nil {
-		return nil, nil, fmt.Errorf("该 Release 中没有适用于 %s 架构的安装包", goarch)
+		return nil, nil, fmt.Errorf(i18n.T("core.err_no_asset_arch"), goarch)
 	}
 
 	for i := range rel.Assets {
@@ -311,7 +318,7 @@ func SelectUpdateAssets(rel *ReleaseInfo, goarch string) (zipAsset, sumsAsset *R
 			}
 		}
 	}
-	return nil, nil, errors.New("该 Release 缺少 SHA256SUMS.txt 校验文件，已中止自动更新以保证安全")
+	return nil, nil, errors.New(i18n.T("core.err_no_sums"))
 }
 
 func isSHA256Hex(s string) bool {
@@ -365,14 +372,14 @@ func ExpectedSHA256(sums map[string]string, filename string) (string, error) {
 	if h, ok := sums["*"]; ok && h != "" {
 		return h, nil
 	}
-	return "", fmt.Errorf("校验文件中未找到 %s 的 SHA256 记录", filename)
+	return "", fmt.Errorf(i18n.T("core.err_sum_not_found"), filename)
 }
 
 // VerifyFileSHA256 校验文件 SHA256 是否与期望值一致（常量时间比较）。
 func VerifyFileSHA256(filePath, expectedHex string) error {
 	want, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(expectedHex)))
 	if err != nil || len(want) != sha256.Size {
-		return errors.New("期望的 SHA256 格式无效")
+		return errors.New(i18n.T("core.err_sum_format"))
 	}
 	f, err := os.Open(filePath)
 	if err != nil {
@@ -384,7 +391,7 @@ func VerifyFileSHA256(filePath, expectedHex string) error {
 		return err
 	}
 	if subtle.ConstantTimeCompare(h.Sum(nil), want) != 1 {
-		return errors.New("SHA256 校验失败，下载文件可能损坏或被篡改")
+		return errors.New(i18n.T("core.err_sum_mismatch"))
 	}
 	return nil
 }
@@ -415,14 +422,14 @@ func DownloadBytes(ctx context.Context, client *http.Client, rawURL string, maxB
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("下载校验文件失败：HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf(i18n.T("core.err_download_sums_http"), resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, errors.New("下载文件超过大小限制")
+		return nil, errors.New(i18n.T("core.err_download_too_large"))
 	}
 	return data, nil
 }
@@ -447,7 +454,7 @@ func DownloadFile(ctx context.Context, client *http.Client, rawURL, dstPath stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载安装包失败：HTTP %d", resp.StatusCode)
+		return fmt.Errorf(i18n.T("core.err_download_zip_http"), resp.StatusCode)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
@@ -481,7 +488,7 @@ func DownloadFile(ctx context.Context, client *http.Client, rawURL, dstPath stri
 			}
 			done += int64(n)
 			if maxZipBytes > 0 && done > maxZipBytes {
-				return errors.New("下载文件超过允许的最大体积")
+				return errors.New(i18n.T("core.err_download_max_size"))
 			}
 			if progress != nil {
 				progress(done, total)
@@ -495,7 +502,7 @@ func DownloadFile(ctx context.Context, client *http.Client, rawURL, dstPath stri
 		}
 	}
 	if expectedSize > 0 && done != expectedSize {
-		return fmt.Errorf("下载大小不完整：已下载 %d 字节，预期 %d 字节", done, expectedSize)
+		return fmt.Errorf(i18n.T("core.err_download_incomplete"), done, expectedSize)
 	}
 	if err := out.Close(); err != nil {
 		return err
@@ -514,7 +521,7 @@ func ExtractExeFromZip(zipPath, dstPath string, maxBytes int64) error {
 	}
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return fmt.Errorf("无法打开更新压缩包：%w", err)
+		return fmt.Errorf(i18n.T("core.err_zip_open"), err)
 	}
 	defer zr.Close()
 
@@ -537,10 +544,10 @@ func ExtractExeFromZip(zipPath, dstPath string, maxBytes int64) error {
 		chosen = singleExe
 	}
 	if chosen == nil {
-		return errors.New("压缩包中未找到可执行文件 ntfy-tray.exe")
+		return errors.New(i18n.T("core.err_exe_not_found"))
 	}
 	if chosen.UncompressedSize64 == 0 || chosen.UncompressedSize64 > uint64(maxBytes) {
-		return errors.New("压缩包内可执行文件大小异常")
+		return errors.New(i18n.T("core.err_exe_bad_size"))
 	}
 	rc, err := chosen.Open()
 	if err != nil {
@@ -568,7 +575,7 @@ func ExtractExeFromZip(zipPath, dstPath string, maxBytes int64) error {
 	}
 	if n > maxBytes {
 		_ = os.Remove(tmpPath)
-		return errors.New("解压后的可执行文件超过大小限制")
+		return errors.New(i18n.T("core.err_exe_too_large"))
 	}
 	if err := os.Rename(tmpPath, dstPath); err != nil {
 		_ = os.Remove(tmpPath)

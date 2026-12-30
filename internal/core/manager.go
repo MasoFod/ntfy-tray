@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 const (
@@ -492,7 +494,7 @@ func (m *Manager) runSub(ctx context.Context, h *subHandle) {
 			backoff = initialBackoff
 		}
 
-		detail := "连接中断"
+		detail := i18n.T("core.conn_interrupted")
 		if err != nil {
 			detail = TruncateRunes(simplifyNetError(err).Error(), 50)
 		}
@@ -501,7 +503,7 @@ func (m *Manager) runSub(ctx context.Context, h *subHandle) {
 			secs = 1
 		}
 		m.setStatus(sub.ID, h, StateReconnecting,
-			TruncateRunes(detail+"，"+strconv.Itoa(secs)+" 秒后重试", 80))
+			TruncateRunes(i18n.Tf("core.retry_in_secs", detail, secs), 80))
 
 		timer := time.NewTimer(backoff)
 		select {

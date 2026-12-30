@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/MasoFod/ntfy-tray/internal/core"
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 const (
@@ -56,6 +57,8 @@ type updateUIState struct {
 	ch           chan updateEvent
 	busy         bool
 	status       string
+	btnKey       string
+	renderStatus func() string
 	availableTag string
 	release      *core.ReleaseInfo
 	lastPct      int
@@ -66,9 +69,39 @@ type updateUIState struct {
 func displayCurrentVersionLabel() string {
 	v := strings.TrimSpace(core.Version)
 	if v == "" || strings.EqualFold(v, "dev") || strings.HasPrefix(strings.ToLower(v), "0.0.0-dev") {
-		return "本地开发构建 (" + v + ")"
+		return i18n.Tf("update.local_dev_fmt", v)
 	}
 	return v
+}
+
+// setUpdateButton 记录按钮文案 key 并立即刷新，切换语言后可凭 key 重新翻译。
+func (a *guiApp) setUpdateButton(key string) {
+	a.upd.btnKey = key
+	a.refreshUpdateButtonText()
+}
+
+func (a *guiApp) refreshUpdateButtonText() {
+	if a.btnCheckUpdate == 0 {
+		return
+	}
+	key := a.upd.btnKey
+	if key == "" {
+		key = "update.btn.check"
+	}
+	setWinText(a.btnCheckUpdate, i18n.T(key))
+}
+
+// setUpdateStatus 通过闭包渲染状态文案，使切换语言后能基于原始参数重新翻译。
+func (a *guiApp) setUpdateStatus(render func() string) {
+	a.upd.renderStatus = render
+	a.upd.status = render()
+	a.invalidateSettingsView()
+}
+
+func (a *guiApp) refreshUpdateStatusText() {
+	if a.upd.renderStatus != nil {
+		a.upd.status = a.upd.renderStatus()
+	}
 }
 
 func (a *guiApp) invalidateSettingsView() {
@@ -91,10 +124,9 @@ func (a *guiApp) onClickCheckUpdate() {
 	}
 
 	a.upd.busy = true
-	a.upd.status = "正在从 GitHub Releases 检查最新正式版…"
-	setWinText(a.btnCheckUpdate, "检查中…")
-	a.setStatus("正在检查更新…")
-	a.invalidateSettingsView()
+	a.setUpdateStatus(func() string { return i18n.T("update.status.checking") })
+	a.setUpdateButton("update.btn.checking")
+	a.setStatus(i18n.T("update.statusbar.checking"))
 
 	ch := a.upd.ch
 	hwnd := a.hwnd
@@ -114,7 +146,7 @@ func (a *guiApp) beginApplyUpdate() {
 	}
 	exePath, err := os.Executable()
 	if err != nil || strings.TrimSpace(exePath) == "" {
-		a.showUpdateApplyError("无法获取当前程序路径", rel.HTMLURL)
+		a.showUpdateApplyError(i18n.T("update.err_no_exe"), rel.HTMLURL)
 		return
 	}
 	exePath, _ = filepath.Abs(exePath)
@@ -122,8 +154,8 @@ func (a *guiApp) beginApplyUpdate() {
 
 	// 提前检查安装目录写权限，避免下载后才发现无法替换文件。
 	if werr := probeDirWritable(stageDir); werr != nil {
-		msg := "当前程序所在目录没有写入权限，无法直接替换程序（例如放在 Program Files 目录下）。\n\n点击“是”在浏览器中打开下载页面手动更新，点击“否”取消。"
-		if messageBox(a.hwnd, msg, "无法自动更新", mbYesNo|mbIconWarning) == idYes {
+		msg := i18n.T("dlg.no_write_perm_msg")
+		if messageBox(a.hwnd, msg, i18n.T("dlg.no_write_perm_title"), mbYesNo|mbIconWarning) == idYes {
 			openShellTarget(rel.HTMLURL)
 		}
 		return
@@ -136,10 +168,9 @@ func (a *guiApp) beginApplyUpdate() {
 	a.upd.stageDir = stageDir
 	a.upd.targetExe = exePath
 	a.upd.lastPct = -1
-	a.upd.status = "正在准备下载更新包…"
-	setWinText(a.btnCheckUpdate, "准备中…")
-	a.setStatus("正在准备自动更新…")
-	a.invalidateSettingsView()
+	a.setUpdateStatus(func() string { return i18n.T("update.status.preparing") })
+	a.setUpdateButton("update.btn.preparing")
+	a.setStatus(i18n.T("update.statusbar.preparing"))
 
 	ch := a.upd.ch
 	hwnd := a.hwnd
@@ -187,7 +218,7 @@ func downloadAndStageUpdate(ctx context.Context, ch chan updateEvent, hwnd uintp
 
 	sumsData, err := core.DownloadBytes(ctx, nil, sumsAsset.BrowserDownloadURL, 4<<20)
 	if err != nil {
-		fail(fmt.Errorf("获取 SHA256 校验信息失败：%w", err))
+		fail(fmt.Errorf(i18n.T("update.err_sums_fetch"), err))
 		return
 	}
 	zipName := filepath.Base(zipAsset.Name)
@@ -291,48 +322,49 @@ func (a *guiApp) applyUpdateEvent(ev updateEvent) {
 			return
 		}
 		a.upd.lastPct = ev.percent
-		a.upd.status = fmt.Sprintf("正在下载更新包… %d%%（下载后自动校验 SHA256）", ev.percent)
-		a.setStatus(fmt.Sprintf("正在下载更新 %d%%", ev.percent))
-		a.invalidateSettingsView()
+		pct := ev.percent
+		a.setUpdateStatus(func() string { return i18n.Tf("update.status.downloading_fmt", pct) })
+		a.setStatus(i18n.Tf("update.statusbar.downloading_fmt", pct))
 
 	case updateEvChecked:
 		a.upd.busy = false
 		if ev.err != nil {
 			a.upd.availableTag = ""
 			if errors.Is(ev.err, core.ErrNoRelease) {
-				a.upd.status = "尚未发现已发布的正式版本（仓库可能还未发布 Release）。"
+				a.setUpdateStatus(func() string { return i18n.T("update.status.no_release") })
 			} else {
-				a.upd.status = "检查更新失败：" + core.TruncateRunes(ev.err.Error(), 85)
+				errText := core.TruncateRunes(ev.err.Error(), 85)
+				a.setUpdateStatus(func() string { return i18n.Tf("update.status.check_failed_fmt", errText) })
 			}
-			setWinText(a.btnCheckUpdate, "检查更新")
-			a.setStatus("检查更新未完成")
-			a.invalidateSettingsView()
+			a.setUpdateButton("update.btn.check")
+			a.setStatus(i18n.T("update.statusbar.check_failed"))
 			return
 		}
 
 		a.upd.release = ev.rel
 		if core.IsUpdateAvailable(core.Version, ev.rel.TagName) {
 			curLabel := displayCurrentVersionLabel()
-			a.upd.availableTag = ev.rel.TagName
-			a.upd.status = fmt.Sprintf("发现新版本 %s（当前 %s）。点击“一键更新”自动下载、校验并重启。", ev.rel.TagName, curLabel)
-			setWinText(a.btnCheckUpdate, "一键更新")
-			a.setStatus("发现新版本 " + ev.rel.TagName)
-			a.invalidateSettingsView()
-			msg := fmt.Sprintf("发现新版本 %s（当前 %s）。\n\n是否立即下载并自动更新？程序会自动完成下载与校验，随后短暂关闭并重新启动。", ev.rel.TagName, curLabel)
-			if messageBox(a.hwnd, msg, "发现新版本", mbYesNo|mbIconQuestion) == idYes {
+			tag := ev.rel.TagName
+			a.upd.availableTag = tag
+			a.setUpdateStatus(func() string {
+				return i18n.Tf("update.status.available_fmt", tag, displayCurrentVersionLabel())
+			})
+			a.setUpdateButton("update.btn.apply")
+			a.setStatus(i18n.T("update.new_version_prefix") + tag)
+			msg := fmt.Sprintf(i18n.T("dlg.update_available_msg_fmt"), tag, curLabel)
+			if messageBox(a.hwnd, msg, i18n.T("dlg.update_available_title"), mbYesNo|mbIconQuestion) == idYes {
 				a.beginApplyUpdate()
 			}
 		} else {
 			a.upd.availableTag = ""
-			a.upd.status = fmt.Sprintf("当前已是最新版本（%s）。", ev.rel.TagName)
-			setWinText(a.btnCheckUpdate, "检查更新")
-			a.setStatus("当前已是最新版本")
-			a.invalidateSettingsView()
+			tag := ev.rel.TagName
+			a.setUpdateStatus(func() string { return i18n.Tf("update.status.up_to_date_fmt", tag) })
+			a.setUpdateButton("update.btn.check")
+			a.setStatus(i18n.T("update.statusbar.up_to_date"))
 		}
 
 	case updateEvReadyToApply:
-		a.upd.status = "更新包已下载并通过 SHA256 校验，正在关闭并安装新版本…"
-		a.invalidateSettingsView()
+		a.setUpdateStatus(func() string { return i18n.T("update.status.installing") })
 
 		helperExe := filepath.Join(a.upd.stageDir, "updater.exe")
 		stagedExe := filepath.Join(a.upd.stageDir, "ntfy-tray.exe")
@@ -347,10 +379,10 @@ func (a *guiApp) applyUpdateEvent(ev updateEvent) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup}
 		if err := cmd.Start(); err != nil {
 			a.upd.busy = false
-			a.upd.status = "无法启动更新程序：" + core.TruncateRunes(err.Error(), 70)
-			setWinText(a.btnCheckUpdate, "一键更新")
-			a.setStatus("启动更新程序失败")
-			a.invalidateSettingsView()
+			errText := core.TruncateRunes(err.Error(), 70)
+			a.setUpdateStatus(func() string { return i18n.Tf("update.status.start_helper_failed_fmt", errText) })
+			a.setUpdateButton("update.btn.apply")
+			a.setStatus(i18n.T("update.statusbar.start_failed"))
 			return
 		}
 		_ = cmd.Process.Release()
@@ -360,28 +392,28 @@ func (a *guiApp) applyUpdateEvent(ev updateEvent) {
 
 	case updateEvFailed:
 		a.upd.busy = false
-		msg := "未知错误"
+		msg := i18n.T("update.err_unknown")
 		if ev.err != nil {
 			msg = ev.err.Error()
 		}
-		a.upd.status = "自动更新失败：" + core.TruncateRunes(msg, 80)
+		shortMsg := core.TruncateRunes(msg, 80)
+		a.setUpdateStatus(func() string { return i18n.Tf("update.status.failed_fmt", shortMsg) })
 		if a.upd.release != nil && a.upd.availableTag != "" {
-			setWinText(a.btnCheckUpdate, "一键更新")
+			a.setUpdateButton("update.btn.apply")
 		} else {
-			setWinText(a.btnCheckUpdate, "检查更新")
+			a.setUpdateButton("update.btn.check")
 		}
-		a.setStatus("自动更新失败")
-		a.invalidateSettingsView()
+		a.setStatus(i18n.T("update.statusbar.failed"))
 		manualTip := ""
 		if a.upd.release != nil {
-			manualTip = "\n\n若目录权限不足，可将程序移到桌面等有写权限的目录后重试。"
+			manualTip = i18n.T("dlg.update_failed_manual_tip")
 		}
-		messageBox(a.hwnd, "自动更新未完成：\n"+msg+manualTip, "更新失败", mbOK|mbIconWarning)
+		messageBox(a.hwnd, fmt.Sprintf(i18n.T("dlg.update_failed_body_fmt"), msg, manualTip), i18n.T("dlg.update_failed_title"), mbOK|mbIconWarning)
 	}
 }
 
 func (a *guiApp) showUpdateApplyError(msg, htmlURL string) {
-	if htmlURL != "" && messageBox(a.hwnd, msg+"\n\n点击“是”打开下载页面手动更新。", "更新失败", mbYesNo|mbIconWarning) == idYes {
+	if htmlURL != "" && messageBox(a.hwnd, msg+i18n.T("dlg.manual_download_suffix"), i18n.T("dlg.update_failed_title"), mbYesNo|mbIconWarning) == idYes {
 		openShellTarget(htmlURL)
 	}
 }
@@ -416,7 +448,7 @@ func runUpdateHelper(pid int, target, source string) int {
 	time.Sleep(300 * time.Millisecond)
 
 	if err := swapExecutableFiles(target, source, 30, 500*time.Millisecond); err != nil {
-		writeUpdateErrorLog(fmt.Sprintf("替换可执行文件失败（已尽量回退到原版本）: %v", err))
+		writeUpdateErrorLog(fmt.Sprintf(i18n.T("update.log.swap_failed_fmt"), err))
 		startDetachedGUI(target)
 		return 1
 	}
@@ -433,14 +465,14 @@ func swapExecutableFiles(target, source string, tries int, interval time.Duratio
 	_ = os.Remove(backup)
 	// 先将旧 exe 重命名让位（NTFS 同卷重命名是原子的，且避免旧 exe 句柄残留导致覆盖失败）。
 	if err := renameWithRetry(target, backup, tries, interval); err != nil {
-		return fmt.Errorf("移动旧程序让位失败: %w", err)
+		return fmt.Errorf(i18n.T("update.log.move_old_fail_fmt"), err)
 	}
 	if err := renameWithRetry(source, target, tries, interval); err != nil {
 		// 回滚：恢复旧 exe，确保用户手里仍有一份可用程序。
 		if rbErr := renameWithRetry(backup, target, tries, interval); rbErr != nil {
-			return fmt.Errorf("写入新程序失败 (%v)，且回滚失败 (%v)", err, rbErr)
+			return fmt.Errorf(i18n.T("update.log.swap_rollback_fail_fmt"), err, rbErr)
 		}
-		return fmt.Errorf("写入新程序失败，已恢复原版本: %w", err)
+		return fmt.Errorf(i18n.T("update.log.swap_restored_fail_fmt"), err)
 	}
 	return nil
 }

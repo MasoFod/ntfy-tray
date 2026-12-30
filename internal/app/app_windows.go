@@ -3,6 +3,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/MasoFod/ntfy-tray/internal/core"
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 type winMSG struct {
@@ -75,6 +77,7 @@ func Run() {
 
 	cfgPath := core.ConfigFilePath()
 	cfg, cfgErr := core.LoadConfig(cfgPath)
+	i18n.SetLanguage(cfg.Language)
 
 	// 创建前先确定鼠标所在目标显示器的有效 DPI 与工作区，避免按固定 96 DPI 建出在高缩放屏上过小的窗口。
 	var cursorPt winPoint
@@ -100,13 +103,13 @@ func Run() {
 		statuses: make(map[string]core.StatusInfo),
 	}
 	if histErr != nil {
-		g.lastToastNote = "历史记录文件读取异常，已重新建立：" + core.TruncateRunes(histErr.Error(), 60)
+		g.lastToastNote = i18n.T("app.hist_read_err") + core.TruncateRunes(histErr.Error(), 60)
 	}
 	g.syncIconsForDPI()
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	g.hInst = hInst
 	if !registerUIClasses(hInst) {
-		messageBox(0, "注册自定义界面控件失败，程序无法启动。", core.AppName, mbOK|mbIconError)
+		messageBox(0, i18n.T("app.reg_ui_fail"), core.AppName, mbOK|mbIconError)
 		return
 	}
 
@@ -127,7 +130,7 @@ func Run() {
 	wcAtom, _, _ := pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 	runtime.KeepAlive(regName)
 	if wcAtom == 0 {
-		messageBox(0, "注册主窗口类失败，程序无法启动。", core.AppName, mbOK|mbIconError)
+		messageBox(0, i18n.T("app.reg_win_fail"), core.AppName, mbOK|mbIconError)
 		return
 	}
 
@@ -148,7 +151,7 @@ func Run() {
 	runtime.KeepAlive(regName)
 	runtime.KeepAlive(titleUTF16)
 	if hwnd == 0 {
-		messageBox(0, "创建主窗口失败，程序无法启动。", core.AppName, mbOK|mbIconError)
+		messageBox(0, i18n.T("app.create_win_fail"), core.AppName, mbOK|mbIconError)
 		return
 	}
 	g.hwnd = hwnd
@@ -176,7 +179,7 @@ func Run() {
 				title = msg.SubName
 			}
 			if title == "" {
-				title = "ntfy 消息"
+				title = i18n.T("toast.default_title")
 			}
 			body := msg.Body
 			if body == "" {
@@ -206,8 +209,8 @@ func Run() {
 	g.refreshHistory()
 
 	if cfgErr != nil {
-		messageBox(g.hwnd, "读取配置文件出错，已使用空订阅启动：\n"+cfgErr.Error(), core.AppName, mbOK|mbIconError)
-		g.setStatus("配置文件读取失败：" + core.TruncateRunes(cfgErr.Error(), 50))
+		messageBox(g.hwnd, fmt.Sprintf(i18n.T("dlg.config_read_fail_fmt"), cfgErr.Error()), core.AppName, mbOK|mbIconError)
+		g.setStatus(i18n.T("status.config_read_fail") + core.TruncateRunes(cfgErr.Error(), 50))
 		showMainWindowOnStart(g)
 	} else if len(g.subs) == 0 {
 		// 首次运行没有订阅时直接进入二级新建页引导添加；之后启动默认静默驻留后台。

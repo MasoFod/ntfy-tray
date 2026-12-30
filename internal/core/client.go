@@ -10,12 +10,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
-var (
-	errStreamClosed = errors.New("连接被服务器关闭")
-	streamTransport = newStreamTransport()
-)
+var streamTransport = newStreamTransport()
 
 func newStreamTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -142,7 +141,7 @@ func consumeStream(ctx context.Context, sub Subscription, sinceQuery string, las
 
 	gotEvent, lastTimeOut, err = consumeNDJSON(ctx, sub, body, lastTimeOut, hooks)
 	if errors.Is(err, io.EOF) {
-		return gotEvent, lastTimeOut, errStreamClosed
+		return gotEvent, lastTimeOut, errors.New(i18n.T("core.err_stream_closed"))
 	}
 	return gotEvent, lastTimeOut, err
 }
@@ -167,12 +166,12 @@ func fetchPastMessages(ctx context.Context, sub Subscription, hooks subHooks) (m
 
 func simplifyNetError(err error) error {
 	if err == nil {
-		return errors.New("未知网络错误")
+		return errors.New(i18n.T("core.net_unknown"))
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		if ue.Timeout() {
-			return errors.New("连接超时")
+			return errors.New(i18n.T("core.net_timeout"))
 		}
 		if ue.Err != nil {
 			return errors.New(TruncateRunes(ue.Err.Error(), 120))

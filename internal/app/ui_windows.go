@@ -7,6 +7,8 @@ import (
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 const (
@@ -849,7 +851,7 @@ func (a *guiApp) handleCustomDraw(lParam uintptr) (uintptr, bool) {
 				fillCircle(nm.Hdc, int(cell.Left)+a.sc(14), cy, dotR, fg)
 				textRect.Left = cell.Left + int32(a.sc(26))
 			case lvCellMode:
-				if text == "静默" {
+				if text == i18n.T("mode.mute") {
 					fg = colorPurple
 				} else {
 					fg = colorTextSecondary
@@ -866,13 +868,36 @@ func (a *guiApp) handleCustomDraw(lParam uintptr) (uintptr, bool) {
 
 func statusColor(text string) uint32 {
 	switch text {
-	case "已连接":
+	case i18n.T("status.connected"):
 		return colorAccent
-	case "连接中…", "重连中":
+	case i18n.T("status.connecting"), i18n.T("status.reconnecting"):
 		return colorAmber
 	default:
 		return colorTextMuted
 	}
+}
+
+// lvSetColumnTitles 在运行时更新列表表头文字（用于切换语言后无需重建控件即可刷新）。
+func (a *guiApp) lvSetColumnTitles(h uintptr, titles []string) {
+	if h == 0 {
+		return
+	}
+	for i, title := range titles {
+		txt, _ := syscall.UTF16FromString(title)
+		lc := lvColumnW{
+			mask:       lvCFText,
+			pszText:    &txt[0],
+			cchTextMax: int32(len(txt)),
+			iSubItem:   int32(i),
+		}
+		sendMsg(h, lvmSetColumnW, uintptr(i), uintptr(unsafe.Pointer(&lc)))
+		runtime.KeepAlive(txt)
+	}
+	hdr := sendMsg(h, lvmGetHeader, 0, 0)
+	if hdr != 0 {
+		pInvalidateRect.Call(hdr, 0, 1)
+	}
+	pInvalidateRect.Call(h, 0, 1)
 }
 
 func (a *guiApp) lvSetupColumns(h uintptr, cols []listColumnSpec) {

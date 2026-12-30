@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/MasoFod/ntfy-tray/internal/core"
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 const mainWindowClassName = "NtfyTrayMainWindow"
@@ -75,6 +76,7 @@ const (
 	idBtnOvAllSubs
 	idBtnOvAllHist
 	idBtnConnReconnect
+	idCmbLanguage
 	idNavOverview
 	idNavMessages
 	idNavSubs
@@ -152,10 +154,11 @@ type guiApp struct {
 	btnTest, btnSettings          uintptr
 	btnConnReconnect              uintptr
 	btnOpenConfig, btnCheckUpdate uintptr
-	chkAutoStart                  uintptr
+	chkAutoStart, cmbLanguage     uintptr
 	upd                           updateUIState
 
 	mgr      *core.Manager
+	cfgPath  string // 非空时覆盖默认 config.json 路径（测试隔离用）
 	notifier *toastService
 	subs     []core.Subscription
 	history  []core.Message
@@ -232,13 +235,21 @@ func (a *guiApp) addList(parent uintptr, id int, cols []listColumnSpec) uintptr 
 	return h
 }
 
+func setEditCue(h uintptr, cue string) {
+	if h == 0 {
+		return
+	}
+	u, _ := syscall.UTF16FromString(cue)
+	sendMsg(h, emSetCueBanner, 0, uintptr(unsafe.Pointer(&u[0])))
+	runtime.KeepAlive(u)
+	pInvalidateRect.Call(h, 0, 0)
+}
+
 func (a *guiApp) addEdit(parent uintptr, id int, extraStyle uint32, cue string) uintptr {
 	h := createChild(parent, "Edit", "", wsChild|wsVisible|wsTabStop|extraStyle, 0, id)
 	a.trackChild(h, fontRoleReg)
 	if h != 0 && cue != "" {
-		u, _ := syscall.UTF16FromString(cue)
-		sendMsg(h, emSetCueBanner, 0, uintptr(unsafe.Pointer(&u[0])))
-		runtime.KeepAlive(u)
+		setEditCue(h, cue)
 	}
 	return h
 }
@@ -308,7 +319,7 @@ func (a *guiApp) buildControls(hwnd uintptr) {
 	a.pageKinds = make(map[uintptr]pageID)
 	a.navBtns = make(map[pageID]uintptr)
 	a.currentPage = pageOverview
-	a.statusText = "就绪 · 通过左侧导航切换功能模块"
+	a.statusText = i18n.T("status.initial")
 	if a.mgr != nil {
 		a.statuses = a.mgr.Statuses()
 	}
@@ -318,10 +329,10 @@ func (a *guiApp) buildControls(hwnd uintptr) {
 	}
 	a.rebuildFonts()
 
-	a.navOverview = a.addButton(hwnd, "概览", btnNav, idNavOverview, colorSidebarBg, fontRoleReg)
-	a.navMessages = a.addButton(hwnd, "消息中心", btnNav, idNavMessages, colorSidebarBg, fontRoleReg)
-	a.navSubs = a.addButton(hwnd, "订阅管理", btnNav, idNavSubs, colorSidebarBg, fontRoleReg)
-	a.navSettings = a.addButton(hwnd, "设置与工具", btnNav, idNavSettings, colorSidebarBg, fontRoleReg)
+	a.navOverview = a.addButton(hwnd, i18n.T("nav.overview"), btnNav, idNavOverview, colorSidebarBg, fontRoleReg)
+	a.navMessages = a.addButton(hwnd, i18n.T("nav.messages"), btnNav, idNavMessages, colorSidebarBg, fontRoleReg)
+	a.navSubs = a.addButton(hwnd, i18n.T("nav.subs"), btnNav, idNavSubs, colorSidebarBg, fontRoleReg)
+	a.navSettings = a.addButton(hwnd, i18n.T("nav.settings"), btnNav, idNavSettings, colorSidebarBg, fontRoleReg)
 	a.buttons[a.navOverview].iconName = "nav-overview"
 	a.buttons[a.navMessages].iconName = "nav-messages"
 	a.buttons[a.navSubs].iconName = "nav-subs"
@@ -333,63 +344,65 @@ func (a *guiApp) buildControls(hwnd uintptr) {
 
 	// 1. 概览页：指标卡 + 订阅健康度 + 最新动态。
 	ovPage := a.addPage(pageOverview)
-	a.ovAllSubsBtn = a.addButton(ovPage, "管理全部", btnLink, idBtnOvAllSubs, colorCardBg, fontRoleSmall)
-	a.ovAllHistBtn = a.addButton(ovPage, "查看全部", btnLink, idBtnOvAllHist, colorCardBg, fontRoleSmall)
+	a.ovAllSubsBtn = a.addButton(ovPage, i18n.T("ov.manage_all"), btnLink, idBtnOvAllSubs, colorCardBg, fontRoleSmall)
+	a.ovAllHistBtn = a.addButton(ovPage, i18n.T("ov.view_all"), btnLink, idBtnOvAllHist, colorCardBg, fontRoleSmall)
 	a.buttons[a.ovAllSubsBtn].iconName, a.buttons[a.ovAllSubsBtn].iconRight = "icon-chevron-right", true
 	a.buttons[a.ovAllHistBtn].iconName, a.buttons[a.ovAllHistBtn].iconRight = "icon-chevron-right", true
-	a.ovSubList = a.addList(ovPage, idOvSubList, []listColumnSpec{{"名称", 140}, {"主题", 115}, {"状态", 95}})
-	a.ovHistList = a.addList(ovPage, idOvHistList, []listColumnSpec{{"标题", 190}, {"时间", 76}})
-	a.lblOvSubEmpty = a.addOverlayLabel(ovPage, "暂无订阅，前往「订阅管理」添加")
-	a.lblOvHistEmpty = a.addOverlayLabel(ovPage, "暂无消息记录")
+	a.ovSubList = a.addList(ovPage, idOvSubList, []listColumnSpec{{i18n.T("col.name"), 140}, {i18n.T("col.topic"), 115}, {i18n.T("col.status"), 95}})
+	a.ovHistList = a.addList(ovPage, idOvHistList, []listColumnSpec{{i18n.T("col.title"), 190}, {i18n.T("col.time"), 76}})
+	a.lblOvSubEmpty = a.addOverlayLabel(ovPage, i18n.T("ov.sub_empty"))
+	a.lblOvHistEmpty = a.addOverlayLabel(ovPage, i18n.T("ov.hist_empty"))
 
 	// 2. 订阅管理页：只负责检索与列表操作，表单放在独立的二级编辑页。
 	subsPage := a.addPage(pageSubs)
-	a.editSubSearch = a.addEdit(subsPage, idEditSubSearch, esAutoHScroll, "搜索名称、主题或服务器…")
-	a.cmbSubFilter = a.addCombo(subsPage, idCmbSubFilter, []string{"全部状态", "已连接", "未连接 / 重连中", "已停用", "静默模式"})
-	a.btnReconnect = a.addButton(subsPage, "重连全部", btnSecondary, idBtnReconnect, colorCardBg, fontRoleReg)
-	a.btnNewSub = a.addButton(subsPage, "新建订阅", btnPrimary, idBtnNewSub, colorCardBg, fontRoleReg)
+	a.editSubSearch = a.addEdit(subsPage, idEditSubSearch, esAutoHScroll, i18n.T("subs.search_cue"))
+	a.cmbSubFilter = a.addCombo(subsPage, idCmbSubFilter, subFilterLabels())
+	a.btnReconnect = a.addButton(subsPage, i18n.T("subs.reconnect_all"), btnSecondary, idBtnReconnect, colorCardBg, fontRoleReg)
+	a.btnNewSub = a.addButton(subsPage, i18n.T("subs.new"), btnPrimary, idBtnNewSub, colorCardBg, fontRoleReg)
 	a.buttons[a.btnNewSub].iconName = "icon-plus"
-	a.subList = a.addList(subsPage, idSubList, []listColumnSpec{{"名称", 170}, {"服务器", 230}, {"主题", 150}, {"方式", 72}, {"状态", 130}})
-	a.lblSubEmpty = a.addOverlayLabel(subsPage, "暂无订阅，点击右上角「新建订阅」开始")
-	a.btnEditSub = a.addButton(subsPage, "编辑", btnSecondary, idBtnEditSub, colorCardBg, fontRoleReg)
-	a.btnToggleSub = a.addButton(subsPage, "停用订阅", btnSecondary, idBtnToggleSub, colorCardBg, fontRoleReg)
-	a.btnDeleteSub = a.addButton(subsPage, "删除", btnDanger, idBtnDelete, colorCardBg, fontRoleReg)
+	a.subList = a.addList(subsPage, idSubList, []listColumnSpec{{i18n.T("col.name"), 170}, {i18n.T("col.server"), 230}, {i18n.T("col.topic"), 150}, {i18n.T("col.mode"), 72}, {i18n.T("col.status"), 130}})
+	a.lblSubEmpty = a.addOverlayLabel(subsPage, i18n.T("subs.empty_none"))
+	a.btnEditSub = a.addButton(subsPage, i18n.T("btn.edit"), btnSecondary, idBtnEditSub, colorCardBg, fontRoleReg)
+	a.btnToggleSub = a.addButton(subsPage, i18n.T("btn.disable_sub"), btnSecondary, idBtnToggleSub, colorCardBg, fontRoleReg)
+	a.btnDeleteSub = a.addButton(subsPage, i18n.T("btn.delete"), btnDanger, idBtnDelete, colorCardBg, fontRoleReg)
 
 	// 3. 消息中心页：筛选工具栏 + 左侧列表 + 右侧阅读窗格。
 	msgPage := a.addPage(pageMessages)
-	a.editHistSearch = a.addEdit(msgPage, idEditHistSearch, esAutoHScroll, "搜索标题、正文、主题或标签…")
+	a.editHistSearch = a.addEdit(msgPage, idEditHistSearch, esAutoHScroll, i18n.T("msg.search_cue"))
 	a.cmbHistSub = a.addCombo(msgPage, idCmbHistSub, nil)
 	a.rebuildHistFilterOptions()
-	a.btnClearHist = a.addButton(msgPage, "清空记录", btnSecondary, idBtnClearHist, colorCardBg, fontRoleReg)
-	a.histList = a.addList(msgPage, idHistList, []listColumnSpec{{"时间", 74}, {"来源", 136}, {"标题", 192}, {"内容摘要", 210}})
-	a.lblHistEmpty = a.addOverlayLabel(msgPage, "暂无匹配的消息记录")
+	a.btnClearHist = a.addButton(msgPage, i18n.T("msg.clear"), btnSecondary, idBtnClearHist, colorCardBg, fontRoleReg)
+	a.histList = a.addList(msgPage, idHistList, []listColumnSpec{{i18n.T("col.time"), 74}, {i18n.T("col.source"), 136}, {i18n.T("col.title"), 192}, {i18n.T("col.summary"), 210}})
+	a.lblHistEmpty = a.addOverlayLabel(msgPage, i18n.T("msg.empty_filtered"))
 	a.editDetailBody = a.addEdit(msgPage, idEditDetailBody, esMultiline|esReadOnly|esAutoVScroll|wsVScroll, "")
-	a.btnCopyMsg = a.addButton(msgPage, "复制正文", btnSecondary, idBtnCopyMsg, colorCardBg, fontRoleReg)
-	a.btnOpenURL = a.addButton(msgPage, "打开链接", btnPrimary, idBtnOpenURL, colorCardBg, fontRoleReg)
+	a.btnCopyMsg = a.addButton(msgPage, i18n.T("msg.copy_body"), btnSecondary, idBtnCopyMsg, colorCardBg, fontRoleReg)
+	a.btnOpenURL = a.addButton(msgPage, i18n.T("msg.open_link"), btnPrimary, idBtnOpenURL, colorCardBg, fontRoleReg)
 
 	// 4. 二级编辑页：新建与编辑共用，保存后回到订阅列表。
 	edPage := a.addPage(pageEditor)
-	a.btnBackSubs = a.addButton(edPage, "返回列表", btnSecondary, idBtnBackSubs, colorContentBg, fontRoleReg)
+	a.btnBackSubs = a.addButton(edPage, i18n.T("ed.back"), btnSecondary, idBtnBackSubs, colorContentBg, fontRoleReg)
 	a.buttons[a.btnBackSubs].iconName = "icon-arrow-left"
-	a.editName = a.addEdit(edPage, idEditName, esAutoHScroll, "如：家庭告警（可留空）")
-	a.editTopic = a.addEdit(edPage, idEditTopic, esAutoHScroll, "如：alerts 或 team/ops")
+	a.editName = a.addEdit(edPage, idEditName, esAutoHScroll, i18n.T("ed.cue_name"))
+	a.editTopic = a.addEdit(edPage, idEditTopic, esAutoHScroll, i18n.T("ed.cue_topic"))
 	a.editServer = a.addEdit(edPage, idEditServer, esAutoHScroll, core.DefaultServer)
-	a.editToken = a.addEdit(edPage, idEditToken, esPassword|esAutoHScroll, "tk_...（可选）")
-	a.btnToggleToken = a.addButton(edPage, "显示", btnSecondary, idBtnToggleToken, colorCardBg, fontRoleSmall)
-	a.chkEnabled = a.addCheckbox(edPage, "启用此订阅", idChkEnabled)
-	a.chkMute = a.addCheckbox(edPage, "静默模式", idChkMute)
-	a.btnSaveEditor = a.addButton(edPage, "保存并应用", btnPrimary, idBtnSaveEditor, colorCardBg, fontRoleReg)
-	a.btnCancelEdit = a.addButton(edPage, "取消", btnSecondary, idBtnCancelEdit, colorCardBg, fontRoleReg)
+	a.editToken = a.addEdit(edPage, idEditToken, esPassword|esAutoHScroll, i18n.T("ed.cue_token"))
+	a.btnToggleToken = a.addButton(edPage, i18n.T("ed.show_token"), btnSecondary, idBtnToggleToken, colorCardBg, fontRoleSmall)
+	a.chkEnabled = a.addCheckbox(edPage, i18n.T("ed.enabled_chk"), idChkEnabled)
+	a.chkMute = a.addCheckbox(edPage, i18n.T("ed.mute_chk"), idChkMute)
+	a.btnSaveEditor = a.addButton(edPage, i18n.T("ed.save"), btnPrimary, idBtnSaveEditor, colorCardBg, fontRoleReg)
+	a.btnCancelEdit = a.addButton(edPage, i18n.T("ed.cancel"), btnSecondary, idBtnCancelEdit, colorCardBg, fontRoleReg)
 	sendMsg(a.editToken, emSetPasswordChar, 0x2022, 0)
 
 	// 5. 设置与工具页。
 	setPage := a.addPage(pageSettings)
-	a.btnTest = a.addButton(setPage, "发送测试通知", btnPrimary, idBtnTest, colorCardBg, fontRoleReg)
-	a.btnSettings = a.addButton(setPage, "系统通知设置", btnSecondary, idBtnSettings, colorCardBg, fontRoleReg)
-	a.btnConnReconnect = a.addButton(setPage, "重新连接全部", btnSecondary, idBtnConnReconnect, colorCardBg, fontRoleReg)
-	a.btnOpenConfig = a.addButton(setPage, "打开配置目录", btnSecondary, idBtnOpenConfig, colorCardBg, fontRoleReg)
-	a.chkAutoStart = a.addCheckbox(setPage, "开机自动启动", idChkAutoStart)
-	a.btnCheckUpdate = a.addButton(setPage, "检查更新", btnSecondary, idBtnCheckUpdate, colorCardBg, fontRoleReg)
+	a.btnTest = a.addButton(setPage, i18n.T("set.test_notify"), btnPrimary, idBtnTest, colorCardBg, fontRoleReg)
+	a.btnSettings = a.addButton(setPage, i18n.T("set.sys_notify"), btnSecondary, idBtnSettings, colorCardBg, fontRoleReg)
+	a.btnConnReconnect = a.addButton(setPage, i18n.T("set.reconnect_all"), btnSecondary, idBtnConnReconnect, colorCardBg, fontRoleReg)
+	a.btnOpenConfig = a.addButton(setPage, i18n.T("set.open_config"), btnSecondary, idBtnOpenConfig, colorCardBg, fontRoleReg)
+	a.chkAutoStart = a.addCheckbox(setPage, i18n.T("set.auto_start"), idChkAutoStart)
+	a.cmbLanguage = a.addCombo(setPage, idCmbLanguage, []string{"简体中文", "English"})
+	sendMsg(a.cmbLanguage, cbSetCurSel, uintptr(languageComboIndex()), 0)
+	a.btnCheckUpdate = a.addButton(setPage, i18n.T("update.btn.check"), btnSecondary, idBtnCheckUpdate, colorCardBg, fontRoleReg)
 
 	setWinText(a.editServer, core.DefaultServer)
 	setCheckbox(a.chkEnabled, true)
@@ -579,7 +592,7 @@ func (a *guiApp) switchPage(p pageID) {
 
 func (a *guiApp) requestSwitchPage(p pageID) {
 	if a.currentPage == pageEditor && p != pageEditor && a.formDirty {
-		if messageBox(a.hwnd, "当前订阅有未保存的修改，确定放弃这些修改吗？", "放弃未保存修改", mbYesNo|mbIconQuestion) != idYes {
+		if messageBox(a.hwnd, i18n.T("dlg.unsaved_msg"), i18n.T("dlg.unsaved_title"), mbYesNo|mbIconQuestion) != idYes {
 			return
 		}
 		a.formDirty = false
@@ -587,13 +600,13 @@ func (a *guiApp) requestSwitchPage(p pageID) {
 	a.switchPage(p)
 	switch p {
 	case pageOverview:
-		a.setStatus("概览 · 双击订阅行可直接编辑，双击消息行进入消息中心")
+		a.setStatus(i18n.T("status.page_overview"))
 	case pageMessages:
-		a.setStatus("消息中心 · 单击消息查看详情，支持关键词与订阅筛选")
+		a.setStatus(i18n.T("status.page_messages"))
 	case pageSubs:
-		a.setStatus("订阅管理 · 双击行可直接编辑订阅")
+		a.setStatus(i18n.T("status.page_subs"))
 	case pageSettings:
-		a.setStatus("设置与工具 · 可测试系统通知、重连订阅或打开配置目录")
+		a.setStatus(i18n.T("status.page_settings"))
 	}
 }
 
@@ -666,7 +679,9 @@ func (a *guiApp) recomputeStats() {
 
 func (a *guiApp) updateSummaryOnly() {
 	a.recomputeStats()
-	modifyTrayTip(a.hwnd, fmt.Sprintf("%s · 已连接 %d/%d", core.AppName, a.statConn, a.statEnabled))
+	if a.hwnd != 0 {
+		modifyTrayTip(a.hwnd, i18n.Tf("tray.tip_fmt", core.AppName, a.statConn, a.statEnabled))
+	}
 }
 
 func (a *guiApp) refreshSubscriptionViews() {
@@ -729,9 +744,9 @@ func (a *guiApp) rebuildSubList() {
 	a.lvDeleteAll(a.subList)
 	for _, idx := range indices {
 		s := a.subs[idx]
-		mode := "通知"
+		mode := i18n.T("mode.notify")
 		if s.Mute {
-			mode = "静默"
+			mode = i18n.T("mode.mute")
 		}
 		a.lvAddRow(a.subList, []string{
 			s.DisplayName(), displayServerText(s.Server), s.Topic, mode, subStatusLabel(s, a.statuses),
@@ -758,10 +773,10 @@ func (a *guiApp) rebuildSubList() {
 	pInvalidateRect.Call(a.subList, 0, 1)
 	a.updatingLists = false
 
-	a.subCountText = fmt.Sprintf("显示 %d/%d · 双击编辑", len(indices), len(a.subs))
-	emptyText := "还没有订阅，点击右上角「新建订阅」开始"
+	a.subCountText = i18n.Tf("subs.count_fmt", len(indices), len(a.subs))
+	emptyText := i18n.T("subs.empty_none")
 	if len(a.subs) > 0 {
-		emptyText = "没有符合当前筛选条件的订阅"
+		emptyText = i18n.T("subs.empty_filtered")
 	}
 	updateOverlayLabel(a.lblSubEmpty, len(indices) == 0, emptyText)
 	a.updateSubToggleText()
@@ -801,7 +816,7 @@ func (a *guiApp) rebuildOverviewSubList() {
 	}
 	sendMsg(a.ovSubList, wmSetRedraw, 1, 0)
 	pInvalidateRect.Call(a.ovSubList, 0, 1)
-	updateOverlayLabel(a.lblOvSubEmpty, len(a.ovSubRows) == 0, "暂无订阅，点击上方「管理全部」添加")
+	updateOverlayLabel(a.lblOvSubEmpty, len(a.ovSubRows) == 0, i18n.T("ov.sub_empty_link"))
 }
 
 func updateOverlayLabel(lbl uintptr, show bool, text string) {
@@ -822,9 +837,9 @@ func (a *guiApp) updateSubToggleText() {
 	if a.btnToggleSub == 0 {
 		return
 	}
-	text := "停用订阅"
+	text := i18n.T("btn.disable_sub")
 	if idx := a.selectedSubIndex(); idx >= 0 && idx < len(a.subs) && !a.subs[idx].Enabled {
-		text = "启用订阅"
+		text = i18n.T("btn.enable_sub")
 	}
 	if getWinText(a.btnToggleSub) != text {
 		setWinText(a.btnToggleSub, text)
@@ -858,7 +873,7 @@ func (a *guiApp) rebuildHistFilterOptions() {
 	}
 	prev := a.selectedHistFilterSubID()
 	sendMsg(a.cmbHistSub, cbResetContent, 0, 0)
-	addComboItem(a.cmbHistSub, "全部订阅")
+	addComboItem(a.cmbHistSub, i18n.T("msg.filter_all_subs"))
 	ids := []string{""}
 	for _, s := range a.subs {
 		addComboItem(a.cmbHistSub, s.DisplayName())
@@ -911,7 +926,7 @@ func (a *guiApp) refreshHistory() {
 		m := a.history[mi]
 		title := m.Title
 		if strings.TrimSpace(title) == "" {
-			title = "(无标题)"
+			title = i18n.T("msg.no_title")
 		}
 		name := m.SubName
 		if name == "" {
@@ -952,8 +967,8 @@ func (a *guiApp) refreshHistory() {
 	pInvalidateRect.Call(a.histList, 0, 0)
 	a.updatingLists = false
 
-	a.histCountText = fmt.Sprintf("显示 %d / %d 条", len(indices), len(a.history))
-	updateOverlayLabel(a.lblHistEmpty, len(indices) == 0, "暂无匹配的消息记录")
+	a.histCountText = i18n.Tf("msg.hist_count_fmt", len(indices), len(a.history))
+	updateOverlayLabel(a.lblHistEmpty, len(indices) == 0, i18n.T("msg.empty_filtered"))
 	if a.currentPage == pageOverview {
 		a.refreshOverviewHistList()
 		if len(a.history) != a.ovKpiHist {
@@ -976,14 +991,14 @@ func (a *guiApp) refreshOverviewHistList() {
 	for i, m := range a.history {
 		title := m.Title
 		if strings.TrimSpace(title) == "" {
-			title = "(无标题)"
+			title = i18n.T("msg.no_title")
 		}
 		a.lvAddRow(a.ovHistList, []string{oneLine(title), historyTimeLabel(messageTime(m))})
 		a.ovHistRows = append(a.ovHistRows, i)
 	}
 	sendMsg(a.ovHistList, wmSetRedraw, 1, 0)
 	pInvalidateRect.Call(a.ovHistList, 0, 1)
-	updateOverlayLabel(a.lblOvHistEmpty, len(a.ovHistRows) == 0, "收到推送后会显示在这里")
+	updateOverlayLabel(a.lblOvHistEmpty, len(a.ovHistRows) == 0, i18n.T("ov.hist_empty_hint"))
 }
 
 func (a *guiApp) selectedHistMsgIndex() int {
@@ -1046,7 +1061,7 @@ func (a *guiApp) beginEditorLoad() {
 	a.loadingForm = true
 	a.tokenVisible = false
 	sendMsg(a.editToken, emSetPasswordChar, 0x2022, 0)
-	setWinText(a.btnToggleToken, "显示")
+	setWinText(a.btnToggleToken, i18n.T("ed.show_token"))
 	a.formError = ""
 }
 
@@ -1066,7 +1081,7 @@ func (a *guiApp) openNewSubscription() {
 	a.editingSubID = ""
 	a.endEditorLoad()
 	a.switchPage(pageEditor)
-	a.setStatus("新建订阅 · 填写带 * 的必填项后点击「保存并应用」，或按 Esc 返回")
+	a.setStatus(i18n.T("status.new_sub_hint"))
 	pSetFocus.Call(a.editTopic)
 }
 
@@ -1087,9 +1102,9 @@ func (a *guiApp) openEditSubscription(idx int) {
 	a.switchPage(pageEditor)
 	pSetFocus.Call(a.editTopic)
 	if st, ok := a.statuses[s.ID]; ok && st.Detail != "" {
-		a.setStatus(s.DisplayName() + "：" + st.Detail)
+		a.setStatus(s.DisplayName() + " · " + st.Detail)
 	} else {
-		a.setStatus("正在编辑订阅：" + s.DisplayName())
+		a.setStatus(i18n.T("status.editing_sub") + s.DisplayName())
 	}
 }
 
@@ -1097,10 +1112,10 @@ func (a *guiApp) toggleTokenVisibility() {
 	a.tokenVisible = !a.tokenVisible
 	if a.tokenVisible {
 		sendMsg(a.editToken, emSetPasswordChar, 0, 0)
-		setWinText(a.btnToggleToken, "隐藏")
+		setWinText(a.btnToggleToken, i18n.T("ed.hide_token"))
 	} else {
 		sendMsg(a.editToken, emSetPasswordChar, 0x2022, 0)
-		setWinText(a.btnToggleToken, "显示")
+		setWinText(a.btnToggleToken, i18n.T("ed.show_token"))
 	}
 	pInvalidateRect.Call(a.editToken, 0, 1)
 }
@@ -1129,7 +1144,7 @@ func (a *guiApp) readForm() (core.Subscription, error) {
 }
 
 func (a *guiApp) persistAndApply() error {
-	saveErr := core.SaveConfig(core.ConfigFilePath(), core.Config{Subscriptions: a.subs})
+	saveErr := a.saveConfig()
 	if a.mgr != nil {
 		a.mgr.Reconcile(a.subs)
 		a.statuses = a.mgr.Statuses()
@@ -1138,8 +1153,8 @@ func (a *guiApp) persistAndApply() error {
 	a.updateSummaryOnly()
 	pInvalidateRect.Call(a.hwnd, 0, 0)
 	if saveErr != nil {
-		a.setStatus("运行已更新，但保存配置文件失败：" + saveErr.Error())
-		messageBox(a.hwnd, "配置已生效，但写入 config.json 失败：\n"+saveErr.Error(), core.AppName, mbOK|mbIconError)
+		a.setStatus(i18n.T("status.config_save_fail") + saveErr.Error())
+		messageBox(a.hwnd, fmt.Sprintf(i18n.T("dlg.config_save_fail_fmt"), saveErr.Error()), core.AppName, mbOK|mbIconError)
 	}
 	return saveErr
 }
@@ -1147,7 +1162,7 @@ func (a *guiApp) persistAndApply() error {
 func (a *guiApp) saveEditor() {
 	sub, err := a.readForm()
 	if err != nil {
-		a.formError = "输入有误：" + err.Error()
+		a.formError = i18n.T("status.form_invalid") + err.Error()
 		a.setStatus(a.formError)
 		pInvalidateRect.Call(a.pageHwnds[pageEditor], 0, 0)
 		return
@@ -1172,7 +1187,7 @@ func (a *guiApp) saveEditor() {
 	}
 	a.formDirty = false
 	if saveErr := a.persistAndApply(); saveErr != nil {
-		a.formError = "已应用到运行，但写入 config.json 失败"
+		a.formError = i18n.T("status.form_save_failed")
 		pInvalidateRect.Call(a.pageHwnds[pageEditor], 0, 0)
 		return
 	}
@@ -1180,7 +1195,7 @@ func (a *guiApp) saveEditor() {
 	a.rebuildHistFilterOptions()
 	a.switchPage(pageSubs)
 	a.selectSubByID(sub.ID, true)
-	a.setStatus("已保存订阅：" + sub.DisplayName())
+	a.setStatus(i18n.T("status.sub_saved") + sub.DisplayName())
 }
 
 func (a *guiApp) handleCommand(id int, code int) {
@@ -1204,7 +1219,7 @@ func (a *guiApp) handleCommand(id int, code int) {
 					if ph := a.pageHwnds[pageEditor]; ph != 0 {
 						pInvalidateRect.Call(ph, 0, 0)
 					}
-					a.setStatus("输入已更新 · 点击「保存并应用」使修改生效")
+					a.setStatus(i18n.T("status.input_updated"))
 				}
 			}
 			return
@@ -1227,6 +1242,13 @@ func (a *guiApp) handleCommand(id int, code int) {
 		case idCmbHistSub:
 			if !a.building {
 				a.refreshHistory()
+			}
+		case idCmbLanguage:
+			if !a.building {
+				idx := int(int32(uint32(sendMsg(a.cmbLanguage, cbGetCurSel, 0, 0))))
+				if idx >= 0 && idx < len(i18n.Supported) {
+					a.applyLanguage(i18n.Supported[idx])
+				}
 			}
 		}
 		return
@@ -1262,12 +1284,12 @@ func (a *guiApp) handleCommand(id int, code int) {
 		if idx := a.selectedSubIndex(); idx >= 0 {
 			a.openEditSubscription(idx)
 		} else {
-			a.setStatus("请先在列表中选择要编辑的订阅")
+			a.setStatus(i18n.T("status.select_sub_edit"))
 		}
 	case idBtnToggleSub:
 		idx := a.selectedSubIndex()
 		if idx < 0 || idx >= len(a.subs) {
-			a.setStatus("请先选择要切换启用状态的订阅")
+			a.setStatus(i18n.T("status.select_sub_toggle"))
 			return
 		}
 		idStr := a.subs[idx].ID
@@ -1277,18 +1299,18 @@ func (a *guiApp) handleCommand(id int, code int) {
 		a.persistAndApply()
 		a.selectSubByID(idStr, true)
 		if enabled {
-			a.setStatus("已启用订阅：" + name)
+			a.setStatus(i18n.T("status.sub_enabled") + name)
 		} else {
-			a.setStatus("已停用订阅：" + name)
+			a.setStatus(i18n.T("status.sub_disabled") + name)
 		}
 	case idBtnDelete:
 		idx := a.selectedSubIndex()
 		if idx < 0 || idx >= len(a.subs) {
-			a.setStatus("请先选中要删除的订阅")
+			a.setStatus(i18n.T("status.select_sub_del"))
 			return
 		}
 		s := a.subs[idx]
-		if messageBox(a.hwnd, "确定删除订阅「"+s.DisplayName()+"」吗？\n该订阅的历史消息也会一并删除。", "删除订阅", mbYesNo|mbIconQuestion) == idYes {
+		if messageBox(a.hwnd, i18n.Tf("dlg.delete_sub_msg_fmt", s.DisplayName()), i18n.T("dlg.delete_sub_title"), mbYesNo|mbIconQuestion) == idYes {
 			nextID := ""
 			if idx+1 < len(a.subs) {
 				nextID = a.subs[idx+1].ID
@@ -1307,9 +1329,9 @@ func (a *guiApp) handleCommand(id int, code int) {
 				a.selectSubByID(nextID, false)
 			}
 			if removedMsgs > 0 {
-				a.setStatus(fmt.Sprintf("已删除订阅：%s（一并清理 %d 条历史消息）", s.DisplayName(), removedMsgs))
+				a.setStatus(i18n.Tf("status.deleted_sub_with_msgs_fmt", s.DisplayName(), removedMsgs))
 			} else {
-				a.setStatus("已删除订阅：" + s.DisplayName())
+				a.setStatus(i18n.Tf("status.deleted_sub_fmt", s.DisplayName()))
 			}
 		}
 	case idBtnReconnect, idBtnConnReconnect:
@@ -1317,14 +1339,14 @@ func (a *guiApp) handleCommand(id int, code int) {
 			a.mgr.ReconnectAll()
 		}
 		a.updateSubStatuses()
-		a.setStatus("已触发全部启用的订阅重新连接")
+		a.setStatus(i18n.T("status.reconnecting_all"))
 	case idBtnTest:
 		a.sendTestNotification()
 	case idBtnSettings:
 		if openShellTarget("ms-settings:notifications") {
-			a.setStatus("已打开 Windows 系统通知设置")
+			a.setStatus(i18n.T("status.opened_sys_notify"))
 		} else {
-			a.setStatus("无法打开系统设置，请手动进入 Windows「设置 → 系统 → 通知」")
+			a.setStatus(i18n.T("status.open_sys_notify_failed"))
 		}
 	case idBtnClearHist:
 		if a.mgr != nil {
@@ -1336,18 +1358,18 @@ func (a *guiApp) handleCommand(id int, code int) {
 		a.detailShownKey = ""
 		a.selectedHistKey = ""
 		a.refreshHistory()
-		a.setStatus("已清空全部消息记录")
+		a.setStatus(i18n.T("status.history_cleared"))
 	case idBtnOpenURL:
 		a.openSelectedMessageLink()
 	case idBtnCopyMsg:
 		if a.detailMsg == nil {
-			a.setStatus("请先选择一条消息再复制正文")
+			a.setStatus(i18n.T("status.select_msg_copy"))
 			return
 		}
 		if copyTextToClipboard(a.hwnd, a.detailMsg.Body) {
-			a.setStatus("已复制消息正文到剪贴板")
+			a.setStatus(i18n.T("status.copied"))
 		} else {
-			a.setStatus("复制失败：剪贴板暂时不可用")
+			a.setStatus(i18n.T("status.copy_failed"))
 		}
 	case idBtnBackSubs, idBtnCancelEdit:
 		a.requestSwitchPage(pageSubs)
@@ -1357,9 +1379,9 @@ func (a *guiApp) handleCommand(id int, code int) {
 		a.saveEditor()
 	case idBtnOpenConfig:
 		if openShellTarget(core.AppDataDir()) {
-			a.setStatus("已打开配置目录")
+			a.setStatus(i18n.T("status.opened_config"))
 		} else {
-			a.setStatus("无法打开配置目录：" + core.AppDataDir())
+			a.setStatus(i18n.T("status.open_config_failed") + core.AppDataDir())
 		}
 	case idBtnCheckUpdate:
 		a.onClickCheckUpdate()
@@ -1374,40 +1396,40 @@ func (a *guiApp) openSelectedMessageLink() {
 		m = &a.history[idx]
 	}
 	if m == nil {
-		a.setStatus("请先在消息列表中选择一条消息")
+		a.setStatus(i18n.T("status.select_msg_first"))
 		return
 	}
 	u := strings.TrimSpace(m.Click)
 	if u == "" {
-		a.setStatus("所选消息没有附带点击链接")
+		a.setStatus(i18n.T("status.msg_no_link"))
 		return
 	}
 	if openShellTarget(u) {
-		a.setStatus("已打开链接：" + core.TruncateRunes(u, 60))
+		a.setStatus(i18n.T("status.opened_link") + core.TruncateRunes(u, 60))
 	} else {
-		a.setStatus("打开链接失败：" + core.TruncateRunes(u, 60))
+		a.setStatus(i18n.T("status.open_link_failed") + core.TruncateRunes(u, 60))
 	}
 }
 
 func (a *guiApp) sendTestNotification() {
 	if a.notifier == nil {
-		a.setStatus("通知服务尚未就绪")
+		a.setStatus(i18n.T("test.notifier_not_ready"))
 		return
 	}
-	attr := "Windows 系统通知诊断"
+	attr := i18n.T("test.attr_diag")
 	if a.statEnabled > 0 {
-		attr = fmt.Sprintf("当前已连接 %d / %d 个启用订阅", a.statConn, a.statEnabled)
+		attr = i18n.Tf("test.attr_conn_fmt", a.statConn, a.statEnabled)
 	}
 	a.ioMu.Lock()
 	a.lastBalloonURL = ""
 	a.ioMu.Unlock()
 	a.notifier.Enqueue(toastJob{
-		title:    "测试通知 · " + core.AppName,
-		body:     "如果你看到这条系统弹窗，说明 Windows 系统通知已正常工作。",
+		title:    i18n.T("test.title"),
+		body:     i18n.T("test.body"),
 		attr:     attr,
 		priority: 3,
 	})
-	a.setStatus("已发送测试通知；若未显示，请点击「系统通知设置」开启权限")
+	a.setStatus(i18n.T("test.sent_status"))
 }
 
 // ---------------- 通知、窗口与后台事件 ----------------
@@ -1563,7 +1585,7 @@ func (a *guiApp) handleTrayMenuCommand(cmd int) {
 			a.mgr.ReconnectAll()
 		}
 		a.updateSubStatuses()
-		a.setStatus("已触发全部启用的订阅重新连接")
+		a.setStatus(i18n.T("status.reconnecting_all"))
 	case menuTest:
 		a.sendTestNotification()
 	case menuSettings:

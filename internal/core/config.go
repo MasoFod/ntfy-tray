@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/MasoFod/ntfy-tray/internal/i18n"
 )
 
 var idCounter uint64
@@ -82,7 +84,7 @@ func NewID() string {
 
 // LoadConfig 读取配置文件；不存在时返回空订阅列表。损坏或无效条目会被跳过。
 func LoadConfig(path string) (Config, error) {
-	cfg := Config{Subscriptions: []Subscription{}}
+	cfg := Config{Language: i18n.DefaultLang, Subscriptions: []Subscription{}}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -92,8 +94,9 @@ func LoadConfig(path string) (Config, error) {
 	}
 	var loaded Config
 	if err := json.Unmarshal(data, &loaded); err != nil {
-		return cfg, fmt.Errorf("配置文件格式错误: %w", err)
+		return cfg, fmt.Errorf(i18n.T("core.config_corrupt"), err)
 	}
+	cfg.Language = i18n.NormalizeLanguage(loaded.Language)
 	seenIDs := make(map[string]bool)
 	for _, sub := range loaded.Subscriptions {
 		sub.Name = strings.TrimSpace(sub.Name)
@@ -117,6 +120,7 @@ func SaveConfig(path string, cfg Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	cfg.Language = i18n.NormalizeLanguage(cfg.Language)
 	if cfg.Subscriptions == nil {
 		cfg.Subscriptions = []Subscription{}
 	}
