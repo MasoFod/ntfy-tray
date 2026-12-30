@@ -114,7 +114,7 @@ git push origin v1.1.0
 - Release 工作流额外校验了 tag 指向的提交**必须在 `origin/main` 历史上**；若从不属于 `main` 的提交打 tag，发布会直接失败，防止误发未合入主干的内容。
 - 若只是想在不发正式 Release 的情况下验证打包流程，可在 GitHub Actions 页面手动运行 `Release`（`workflow_dispatch`），它只会产出 workflow artifacts。
 
-## 五、CI 与 `main` 分支保护配置
+## 五、CI 检查
 
 `.github/workflows/ci.yml` 在以下情况运行：
 - `push` 到 `main`；
@@ -127,39 +127,3 @@ CI 检查内容：
 3. Windows 下全量 `go vet` 与 `go test`；
 4. `amd64` / `386` 可执行文件构建、内嵌图标/清单/版本资源反向校验、ZIP 打包；
 5. 汇总门禁 job **`CI Passed`**（`if: always()`，只有全部上游 job 成功才通过）。
-
-### 管理员一次性仓库设置建议（GitHub 网页操作）
-
-1. **Settings → General → Pull Requests**：
-   - 只勾选 **Allow squash merging**，取消 Allow merge commits / Allow rebase merging；
-   - Default commit message 选 **Pull request title and description**；
-   - 勾选 **Automatically delete head branches**。
-2. **Settings → Rules → Rulesets → New branch ruleset**（按页面自上而下顺序填写）：
-   - 左上角状态下拉：从 `Disabled` 改为 **`Active`**（保持 `Disabled` 时保存后不生效）；
-   - **Bypass list**：保持为空（仓库所有者随时可以回到本页面修改规则，不需要把自己加进绕过名单）；
-   - **Target branches**：点 `Add target` → **`Include default branch`**（或 `Include by name` 输入 `main`），不要选 `Include all branches`（否则所有功能分支也禁止直接 push 了）；
-   - **Branch lifecycle**：
-     - 勾 **Restrict deletions**、**Block force pushes**；
-     - 可选勾 **Require linear history**（配合 Squash 合并保持线性历史，没有 merge commit）；
-     - **不要勾** Restrict creations、**不要勾 Restrict updates**（后者会连正常合并 PR 的用户一起挡住，只允许 Bypass 名单里的人更新 `main`）；
-   - **Peer review**：勾 **Require a pull request before merging**，展开子项设置：
-     - **Required approvals**：单人维护填 **`0`**（关键：GitHub 不允许作者 approve 自己的 PR，若填 `1` 又不加他人评审，你自己的 PR 将永远无法合并）；多人团队填 `1` 并建议勾 `Dismiss stale pull request approvals when new commits are pushed`；
-     - 如果下方出现 **Allowed merge methods** 子选项，只勾 **Squash**（没有这个子选项就在第 1 步 General 里只勾 Allow squash merging）；
-   - **Automated verification**：
-     - 只勾 **Require status checks to pass**（不要勾 Require deployments to succeed）；
-     - 展开后在状态检查输入框里输入并添加固定名称 **`CI Passed`**（支持直接手输回车/点击 Add 添加；等新 CI 在任一 PR 上跑过一次后，下拉候选里也会出现它；不要添加带 Go 版本号/架构矩阵的子 job 名称）；
-     - `Require branches to be up to date before merging` 单人维护可不勾（多人频繁并行合并时再勾，减少旧分支合并冲突）；
-   - **Security & Quality / Commit metadata**：全部保持不勾（项目未上传 CodeQL/Code coverage 报告、提交未做 GPG 签名，误勾会导致检查永久 Pending 卡住 PR）；
-   - 拉到底部点 **`Create`**（或 `Save changes`）保存。
-
-以下命令可供仓库管理员用 GitHub CLI 一次性配置经典分支保护（将 `OWNER` 替换为仓库所有者，如 `MasoFod`）：
-
-```bash
-gh api -X PUT repos/OWNER/ntfy-tray/branches/main/protection \
-  -f 'required_status_checks[strict]=false' \
-  -f 'required_status_checks[contexts][]=CI Passed' \
-  -F 'required_pull_request_reviews[required_approving_review_count]=1' \
-  -F 'required_pull_request_reviews[dismiss_stale_reviews]=true' \
-  -F 'enforce_admins=false' \
-  --raw-field 'restrictions=null'
-```
