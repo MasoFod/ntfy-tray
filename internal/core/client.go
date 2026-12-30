@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,19 +82,29 @@ func openNDJSONRequest(ctx context.Context, sub Subscription, u string) (io.Read
 
 // consumeNDJSON 持续解码 NDJSON 事件流直到 EOF、出错或 ctx 取消。
 // 正常 EOF 原样返回 io.EOF，由调用方区分“poll 回放结束（正常）”与“长连接断开（需重连）”。
+const maxNDJSONBytes = 4 << 20 // 4 MB per message
+
 func consumeNDJSON(ctx context.Context, sub Subscription, body io.Reader, lastTime int64, hooks subHooks) (gotEvent bool, lastTimeOut int64, err error) {
 	lastTimeOut = lastTime
-	dec := json.NewDecoder(body)
+	if body == nil {
+		return false, lastTimeOut, io.EOF
+	}
+	scanner := bufio.NewScanner(body)
+	// 每行（JSON message）限制 4 MB，防止单条消息导致内存膨胀。
+	scanner.Buffer(make([]byte, 64*1024), maxNDJSONBytes)
 	connectedSent := false
-	for {
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return gotEvent, lastTimeOut, ctx.Err()
+		default:
+		}
 		var m Message
-		if err := dec.Decode(&m); err != nil {
-			if ctx.Err() != nil {
-				return gotEvent, lastTimeOut, ctx.Err()
-			}
-			if errors.Is(err, io.EOF) {
-				return gotEvent, lastTimeOut, io.EOF
-			}
+		if err := json.Unmarshal(line, &m); err != nil {
 			return gotEvent, lastTimeOut, err
 		}
 		gotEvent = true
@@ -122,6 +133,10 @@ func consumeNDJSON(ctx context.Context, sub Subscription, body io.Reader, lastTi
 			}
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		return gotEvent, lastTimeOut, err
+	}
+	return gotEvent, lastTimeOut, io.EOF
 }
 
 // consumeStream 建立一次实时订阅长连接并持续读取 NDJSON 流。

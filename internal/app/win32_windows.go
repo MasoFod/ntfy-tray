@@ -3,6 +3,9 @@
 package app
 
 import (
+	"net/url"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -717,8 +720,43 @@ func openShellTarget(target string) bool {
 	if t == "" {
 		return false
 	}
+	// 安全白名单：仅允许 http / https 协议，拒绝 file:、mailto:、cmd:、ms-settings: 等任意协议处理器。
+	u, err := url.Parse(t)
+	if err != nil || u.Scheme == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
 	lp, _ := syscall.UTF16FromString("open")
 	tp, _ := syscall.UTF16FromString(t)
+	r, _, _ := pShellExecuteW.Call(0, uintptr(unsafe.Pointer(&lp[0])), uintptr(unsafe.Pointer(&tp[0])), 0, 0, swShowNormal)
+	runtime.KeepAlive(lp)
+	runtime.KeepAlive(tp)
+	return int32(uint32(r)) > 32
+}
+
+// openShellURL 用于受信任的内部目标（系统设置页等不可由远程数据驱动的 URI）。
+func openShellURL(target string) bool {
+	if strings.TrimSpace(target) == "" {
+		return false
+	}
+	lp, _ := syscall.UTF16FromString("open")
+	tp, _ := syscall.UTF16FromString(target)
+	r, _, _ := pShellExecuteW.Call(0, uintptr(unsafe.Pointer(&lp[0])), uintptr(unsafe.Pointer(&tp[0])), 0, 0, swShowNormal)
+	runtime.KeepAlive(lp)
+	runtime.KeepAlive(tp)
+	return int32(uint32(r)) > 32
+}
+
+// openFolderInExplorer 仅允许打开已存在的本地目录（用于打开配置目录）。
+func openFolderInExplorer(dir string) bool {
+	abs, err := filepath.Abs(strings.TrimSpace(dir))
+	if err != nil {
+		return false
+	}
+	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+		return false
+	}
+	lp, _ := syscall.UTF16FromString("explorer.exe")
+	tp, _ := syscall.UTF16FromString(abs)
 	r, _, _ := pShellExecuteW.Call(0, uintptr(unsafe.Pointer(&lp[0])), uintptr(unsafe.Pointer(&tp[0])), 0, 0, swShowNormal)
 	runtime.KeepAlive(lp)
 	runtime.KeepAlive(tp)

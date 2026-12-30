@@ -59,6 +59,8 @@ var en = map[string]string{
 	"core.err_download_zip_http":    "Failed to download update package: HTTP %d",
 	"core.err_download_max_size":    "Download exceeds maximum allowed size",
 	"core.err_download_incomplete":  "Incomplete download: got %d bytes, expected %d bytes",
+	"core.config_too_large":         "Config file too large, refused to read (limit 2 MB)",
+	"core.history_too_large":        "History file too large, refused to read (limit 10 MB)",
 	"core.err_zip_open":             "Cannot open update archive: %w",
 	"core.err_exe_not_found":        "Executable ntfy-tray.exe not found in archive",
 	"core.err_exe_bad_size":         "Unexpected executable size in archive",

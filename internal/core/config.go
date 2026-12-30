@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,9 +63,18 @@ func saveHistoryFile(path string, msgs []Message) error {
 }
 
 func loadHistoryFile(path string) ([]Message, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
+	}
+	defer f.Close()
+	const maxHistoryBytes = 10 << 20 // 10 MB
+	data, err := io.ReadAll(io.LimitReader(f, maxHistoryBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxHistoryBytes {
+		return nil, fmt.Errorf(i18n.T("core.history_too_large"))
 	}
 	var fd historyFileData
 	if err := json.Unmarshal(data, &fd); err != nil {
@@ -85,12 +95,21 @@ func NewID() string {
 // LoadConfig 读取配置文件；不存在时返回空订阅列表。损坏或无效条目会被跳过。
 func LoadConfig(path string) (Config, error) {
 	cfg := Config{Language: i18n.DefaultLang, Subscriptions: []Subscription{}}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return cfg, nil
 		}
 		return cfg, err
+	}
+	defer f.Close()
+	const maxConfigBytes = 2 << 20 // 2 MB
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
+	if err != nil {
+		return cfg, err
+	}
+	if int64(len(data)) > maxConfigBytes {
+		return cfg, fmt.Errorf(i18n.T("core.config_too_large"))
 	}
 	var loaded Config
 	if err := json.Unmarshal(data, &loaded); err != nil {

@@ -1343,7 +1343,7 @@ func (a *guiApp) handleCommand(id int, code int) {
 	case idBtnTest:
 		a.sendTestNotification()
 	case idBtnSettings:
-		if openShellTarget("ms-settings:notifications") {
+		if openShellURL("ms-settings:notifications") {
 			a.setStatus(i18n.T("status.opened_sys_notify"))
 		} else {
 			a.setStatus(i18n.T("status.open_sys_notify_failed"))
@@ -1378,7 +1378,7 @@ func (a *guiApp) handleCommand(id int, code int) {
 	case idBtnSaveEditor:
 		a.saveEditor()
 	case idBtnOpenConfig:
-		if openShellTarget(core.AppDataDir()) {
+		if openFolderInExplorer(core.AppDataDir()) {
 			a.setStatus(i18n.T("status.opened_config"))
 		} else {
 			a.setStatus(i18n.T("status.open_config_failed") + core.AppDataDir())
